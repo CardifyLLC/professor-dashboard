@@ -1,3 +1,4 @@
+import { labelOrderPdfPages } from './pdf-order-labels.mjs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { isPartnerImage, isPartnerOrder } from '../src/services/partnerArtwork.mjs';
@@ -44,13 +45,11 @@ const PAGE_WIDTH = mmToPt(457.2);
 const PAGE_HEIGHT = mmToPt(304.8);
 const CARD_WIDTH = mmToPt(67);
 const CARD_HEIGHT = mmToPt(92);
-const MARGIN_LEFT = mmToPt(9.7);
 const REG_MARK_X = mmToPt(7);
 const REG_MARK_Y = mmToPt(60.4);
 const REG_MARK_WIDTH = mmToPt(3.3);
 const REG_MARK_HEIGHT = mmToPt(60);
 const CARDS_PER_SHEET = 18;
-const CUSTOMER_NAME_FONT_SIZE = 12;
 // Supabase accepts at most 500 MB per object. A real 20-sheet/40-page part
 // reached 518.3 MB at the required 1,200 DPI/q50 quality, so use at most 18
 // duplex sheets (36 PDF pages / 324 cards) and retain some upload headroom.
@@ -223,6 +222,7 @@ const generatePdf = async (order, cards, onProgress) => {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const imageCache = new Map();
+  const labelObstacles = [];
   let processed = 0;
 
   const embed = async urls => {
@@ -235,15 +235,11 @@ const generatePdf = async (order, cards, onProgress) => {
     const sheet = cards.slice(offset, offset + CARDS_PER_SHEET);
     const frontPage = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     drawRegistrationBar(frontPage, false);
-    frontPage.drawText(String(order.customer_name || 'Unknown Customer'), {
-      x: MARGIN_LEFT,
-      y: PAGE_HEIGHT - mmToPt(13.5),
-      size: CUSTOMER_NAME_FONT_SIZE,
-      font,
-      color: rgb(0, 0, 0),
-    });
+    const frontObstacles = [{ x: 7, y: 60.4, width: 3.3, height: 60 }];
+    labelObstacles.push(frontObstacles);
     for (let index = 0; index < sheet.length; index += 1) {
       const { x, y } = position(index);
+      frontObstacles.push({ x: x / mmToPt(1), y: (PAGE_HEIGHT - y - CARD_HEIGHT) / mmToPt(1), width: 67, height: 92 });
       frontPage.drawImage(await embed(sheet[index].front), { x, y, width: CARD_WIDTH, height: CARD_HEIGHT });
       frontPage.drawRectangle({ x, y, width: CARD_WIDTH, height: CARD_HEIGHT, borderWidth: 0.1, borderColor: rgb(.78, .78, .78) });
       processed += 1;
@@ -252,12 +248,15 @@ const generatePdf = async (order, cards, onProgress) => {
     if (sheet.some(card => card.back.length)) {
       const backPage = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
       drawRegistrationBar(backPage, true);
+      const backObstacles = [{ x: 7, y: 184.4, width: 3.3, height: 60 }];
+      labelObstacles.push(backObstacles);
       for (let index = 0; index < sheet.length; index += 1) {
         const card = sheet[index];
         if (!card.back.length) continue;
         // Reflect the calibrated front position vertically for short-edge
         // duplex. Do not mirror/re-index offsets on the back or negate X.
         const { x, y: frontY } = position(index);
+        backObstacles.push({ x: x / mmToPt(1), y: frontY / mmToPt(1), width: 67, height: 92 });
         backPage.drawImage(await embed(card.back), {
           x: x + CARD_WIDTH, y: PAGE_HEIGHT - frontY, width: CARD_WIDTH, height: CARD_HEIGHT, rotate: degrees(180),
         });
@@ -266,6 +265,7 @@ const generatePdf = async (order, cards, onProgress) => {
     }
   }
   await onProgress(cards.length);
+  labelOrderPdfPages(pdf, font, order.customer_name, labelObstacles);
   return pdf.save();
 };
 
