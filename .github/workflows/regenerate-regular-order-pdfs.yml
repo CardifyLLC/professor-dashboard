@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Regenerate Dec 4-8 Pacific PDFs using the approved Dec 9 calibration
+        description: Regenerate ALL Dec 4-8 Pacific PDFs with corrected v2 margins, spacing and back shift
         required: true
         default: false
         type: boolean
@@ -28,6 +28,7 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
+      NODE_OPTIONS: --max-old-space-size=6144
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       PARTNER_PLATFORM_ORIGIN: ${{ secrets.PARTNER_PLATFORM_ORIGIN }}
@@ -47,6 +48,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Verify regeneration safeguards
-        run: node --test scripts/regenerate-regular-pdfs.test.mjs
+        run: node --test scripts/regenerate-regular-pdfs.test.mjs scripts/recalibrate-retained-pdf.test.mjs
       - name: Generate and atomically publish replacement PDFs
         run: node scripts/generate-order-pdfs.mjs --regenerate-regular-20261209

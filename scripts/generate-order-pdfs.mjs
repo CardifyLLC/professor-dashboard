@@ -1,4 +1,5 @@
 import { runApprovedRegeneration } from './regenerate-regular-pdfs.mjs';
+import { recalibrateRetainedPdf } from './recalibrate-retained-pdf.mjs';
 import { labelOrderPdfPages } from './pdf-order-labels.mjs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -203,10 +204,10 @@ const fetchImage = async urls => {
   throw new Error(`Could not prepare an order image because of a temporary download or processing failure after trying ${urls.length} source(s): ${lastError?.message || 'no usable URL'}`);
 };
 
-const drawRegistrationBar = (page, isBackPage) => {
-  const top = isBackPage ? PAGE_HEIGHT - REG_MARK_Y - REG_MARK_HEIGHT : REG_MARK_Y;
+const drawRegistrationBar = (page, isBackPage, layout) => {
+  const top = isBackPage ? PAGE_HEIGHT - REG_MARK_Y - REG_MARK_HEIGHT + mmToPt(layout.backShiftY) : REG_MARK_Y;
   page.drawRectangle({
-    x: REG_MARK_X,
+    x: REG_MARK_X + (isBackPage ? mmToPt(layout.backShiftX) : 0),
     y: PAGE_HEIGHT - top - REG_MARK_HEIGHT,
     width: REG_MARK_WIDTH,
     height: REG_MARK_HEIGHT,
@@ -235,7 +236,7 @@ const generatePdf = async (order, cards, onProgress) => {
   for (let offset = 0; offset < cards.length; offset += CARDS_PER_SHEET) {
     const sheet = cards.slice(offset, offset + CARDS_PER_SHEET);
     const frontPage = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    drawRegistrationBar(frontPage, false);
+    drawRegistrationBar(frontPage, false, layout);
     const frontObstacles = [{ x: 7, y: 60.4, width: 3.3, height: 60 }];
     labelObstacles.push(frontObstacles);
     for (let index = 0; index < sheet.length; index += 1) {
@@ -248,20 +249,23 @@ const generatePdf = async (order, cards, onProgress) => {
     }
     if (sheet.some(card => card.back.length)) {
       const backPage = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-      drawRegistrationBar(backPage, true);
-      const backObstacles = [{ x: 7, y: 184.4, width: 3.3, height: 60 }];
+      drawRegistrationBar(backPage, true, layout);
+      const backObstacles = [{ x: 7 + layout.backShiftX, y: 184.4 + layout.backShiftY, width: 3.3, height: 60 }];
       labelObstacles.push(backObstacles);
       for (let index = 0; index < sheet.length; index += 1) {
         const card = sheet[index];
         if (!card.back.length) continue;
         // Reflect the calibrated front position vertically for short-edge
         // duplex. Do not mirror/re-index offsets on the back or negate X.
-        const { x, y: frontY } = position(index);
-        backObstacles.push({ x: x / mmToPt(1), y: frontY / mmToPt(1), width: 67, height: 92 });
+        const { x: frontX, y: frontY } = position(index);
+        // UI shift Y is positive down; PDF coordinates are positive up.
+        const x = frontX + mmToPt(layout.backShiftX);
+        const y = PAGE_HEIGHT - frontY - CARD_HEIGHT - mmToPt(layout.backShiftY);
+        backObstacles.push({ x: x / mmToPt(1), y: (PAGE_HEIGHT - y - CARD_HEIGHT) / mmToPt(1), width: 67, height: 92 });
         backPage.drawImage(await embed(card.back), {
-          x: x + CARD_WIDTH, y: PAGE_HEIGHT - frontY, width: CARD_WIDTH, height: CARD_HEIGHT, rotate: degrees(180),
+          x: x + CARD_WIDTH, y: y + CARD_HEIGHT, width: CARD_WIDTH, height: CARD_HEIGHT, rotate: degrees(180),
         });
-        backPage.drawRectangle({ x, y: PAGE_HEIGHT - frontY - CARD_HEIGHT, width: CARD_WIDTH, height: CARD_HEIGHT, borderWidth: 0.1, borderColor: rgb(.78, .78, .78) });
+        backPage.drawRectangle({ x, y, width: CARD_WIDTH, height: CARD_HEIGHT, borderWidth: 0.1, borderColor: rgb(.78, .78, .78) });
       }
     }
   }
@@ -469,7 +473,7 @@ if (mode === '--sample') {
   }
   console.log('All parts staged locally for review:', directory);
 } else if (mode === '--regenerate-regular-20261209') {
-  const result = await runApprovedRegeneration({ db: supabase, prepareOrder: order => partnerArtwork.prepareOrder(order), cardsFromOrder, generatePdf, maxCardsPerFile: MAX_CARDS_PER_FILE });
+  const result = await runApprovedRegeneration({ db: supabase, prepareOrder: order => partnerArtwork.prepareOrder(order), cardsFromOrder, generatePdf, recalibratePdf: recalibrateRetainedPdf, maxCardsPerFile: MAX_CARDS_PER_FILE });
   if (result.failed) process.exitCode = 1;
 } else {
   await backfillMissingJobs();

@@ -5,7 +5,7 @@ import { orderMetadata } from '../src/services/partnerArtwork.mjs';
 // This is a bounded, explicitly approved reprint, not a change to the normal queue.
 // Snapshot taken while Pacific "today" was still December 8.
 export const APPROVED_RECALIBRATION = Object.freeze({
-  version: 'regular-calibration-20261209-v1',
+  version: 'regular-calibration-20261209-v2',
   from: '2026-12-04T08:00:00.000Z',
   until: '2026-12-09T08:00:00.000Z',
   snapshot: '2026-12-09T07:47:07.893399Z',
@@ -24,7 +24,7 @@ export function eligibleOrder(order) {
 }
 async function checked(result, message) { if (result.error) throw new Error(message); return result.data; }
 
-export async function regenerateOne({ db, prepareOrder, cardsFromOrder, generatePdf, maxCardsPerFile, orderId, log = console.log }) {
+export async function regenerateOne({ db, prepareOrder, cardsFromOrder, generatePdf, recalibratePdf, maxCardsPerFile, orderId, log = console.log }) {
   let stage = 'read_previous_pdf';
   try {
     const previous = await checked(await db.from('order_pdf_generations').select('*').eq('order_id', orderId).maybeSingle(), 'Could not read previous PDF');
@@ -36,13 +36,18 @@ export async function regenerateOne({ db, prepareOrder, cardsFromOrder, generate
     const original = await checked(await db.from('orders').select('*').eq('id', orderId).single(), 'Could not read order');
     if (!eligibleOrder(original)) return { orderId, status: 'skipped', reason: 'Order is outside approved scope or no longer paid' };
     stage = 'prepare_artwork';
-    const order = await prepareOrder(original);
+    // The approved reprint can retain all embedded artwork and change only
+    // measured PDF placements. This also recovers orders whose source refs
+    // were already removed, without reconstructing or re-encoding images.
+    const retained = typeof recalibratePdf === 'function';
+    const order = retained ? original : await prepareOrder(original);
     if (dailyLayoutForOrder(order) !== REGULAR_DAILY_LAYOUT) return { orderId, status: 'skipped', reason: 'Prepared artwork is not regular stock' };
-    const cards = cardsFromOrder(order);
+    const cards = retained ? Array.from({length:Number(order.quantity)},()=>({})) : cardsFromOrder(order);
     if (!cards.length || cards.length !== Number(order.quantity)) throw new Error('Card count does not match paid order');
     const parts = Math.ceil(cards.length / maxCardsPerFile);
     const prefix = prefixFor(orderId);
     const oldPaths = pathsOf(previous);
+    if (retained && (Number(previous.total_cards) !== cards.length || oldPaths.length !== parts)) throw new Error('Retained PDF part/card totals do not match order');
     // Keep the complete old record and files, including its downloaded timestamp.
     stage = 'backup_previous_pdf_record';
     const backupPath = `${prefix}previous-generation.json`;
@@ -53,7 +58,17 @@ export async function regenerateOne({ db, prepareOrder, cardsFromOrder, generate
     for (let part = 0; part < parts; part++) {
       stage = `render_part_${part + 1}`;
       const partCards = cards.slice(part * maxCardsPerFile, (part + 1) * maxCardsPerFile);
-      const bytes = await generatePdf(order, partCards, async () => {});
+      let bytes;
+      if (retained) {
+        stage = `download_previous_part_${part + 1}`;
+        const source = await checked(await db.storage.from('order-pdfs').download(oldPaths[part]), 'Could not read previous PDF');
+        stage = `recalibrate_part_${part + 1}`;
+        const result = await recalibratePdf(Buffer.from(await source.arrayBuffer()), partCards.length);
+        bytes = result.bytes;
+        log(JSON.stringify({orderId,stage:'verified_retained_artwork',part:part+1,...result.report}));
+      } else {
+        bytes = await generatePdf(order, partCards, async () => {});
+      }
       if (!bytes?.length || Buffer.from(bytes).subarray(0,5).toString() !== '%PDF-') throw new Error('Generated PDF is empty or invalid');
       // Preserve the existing download filename whenever the part count matches.
       const filename = oldPaths.length === parts ? oldPaths[part].split('/').at(-1) : parts === 1 ? 'print-sheet.pdf' : `order-${orderId}-part-${part + 1}-of-${parts}.pdf`;

@@ -3,20 +3,22 @@
 const zeroOffsets = Object.freeze(Array(18).fill(0));
 export const LEGACY_DAILY_LAYOUT = Object.freeze({
   marginTop: 15.5, marginLeft: 9.7, gapX: 2.45, gapY: 6.4,
+  backShiftX: 0, backShiftY: 0,
   offsetX: zeroOffsets, offsetY: zeroOffsets,
 });
 export const REGULAR_DAILY_LAYOUT = Object.freeze({
   ...LEGACY_DAILY_LAYOUT,
-  marginLeft: 9,
-  gapX: 2.6,
+  marginLeft: 10.2,
+  gapX: 5.475,
+  backShiftX: 0.65, backShiftY: 0.5,
   offsetX: Object.freeze([
     -0.2, -0.4, -0.4, -0.5, -0.5, -0.6,
     -0.1, -0.3, -0.3, -0.4, -0.3, -0.4,
-    -0.2, -0.4, -0.3, -0.3, -0.3, -0.3,
+    -0.2, -0.4, -0.3, -0.3, -0.4, -0.3,
   ]),
   offsetY: Object.freeze([
-    0, 0, 0, 0, 0, 0,
-    -0.2, -0.2, -0.2, -0.2, -0.2, -0.2,
+    0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+    -0.1, -0.1, -0.1, -0.1, -0.1, -0.1,
     -0.4, -0.4, -0.4, -0.4, -0.4, -0.4,
   ]),
 });

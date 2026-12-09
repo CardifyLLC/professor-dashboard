@@ -30,7 +30,7 @@ function fixture(overrides = {}) {
       const q = {select(value){fields=value;return q;},eq(key,value){filters.push([key,value]);return q;},gte(){return q;},lt(){return q;},lte(){return q;},order(){return q;},range(a,b){range=[a,b];return q;},update(value){mutation=value;return q;},single:async()=>evaluate(),maybeSingle:async()=>evaluate(),then(resolve,reject){return Promise.resolve(evaluate()).then(resolve,reject);}};
       return q;
     },
-    storage:{from(bucket){assert.equal(bucket,'order-pdfs');return {upload:async(path,bytes,options)=>{
+    storage:{from(bucket){assert.equal(bucket,'order-pdfs');return {download:async(path)=>{state.downloads=(state.downloads||0)+1;return state.failDownload?{error:{message:'failed'}}:{data:new Blob(['%PDF-retained'])};},upload:async(path,bytes,options)=>{
       assert.equal(options.upsert,false,'Never overwrite existing storage');
       assert.notEqual(path,`${orderId}/old.pdf`);
       if(path.endsWith('previous-generation.json')) {
@@ -84,6 +84,31 @@ test('completed regeneration is idempotent and does not upload or render again',
   const before={renders:state.renders,uploads:state.uploads.length,updates:state.updates.length,prepared:state.prepared};
   assert.equal((await regenerateOne(deps)).status,'already_completed');
   assert.deepEqual({renders:state.renders,uploads:state.uploads.length,updates:state.updates.length,prepared:state.prepared},before);
+});
+
+test('v1 completions are replaced by v2; retained parts validate before atomic publication',async()=>{
+ const {state,deps}=fixture();
+ state.order.card_data=[];
+ state.job.total_cards=3;state.job.total_parts=2;
+ state.job.storage_path=`${orderId}/regular-calibration-20261209-v1/a.pdf`;
+ state.job.storage_paths=[state.job.storage_path,`${orderId}/regular-calibration-20261209-v1/b.pdf`];
+ assert.equal(alreadyRegenerated(state.job),false);
+ const counts=[];
+ deps.recalibratePdf=async(bytes,count)=>{counts.push(count);assert.equal(state.updates.length,0);return {bytes:Buffer.from('%PDF-verified'),report:{cards:count}};};
+ assert.equal((await regenerateOne(deps)).status,'completed');
+ assert.deepEqual(counts,[2,1]);assert.equal(state.prepared,0);assert.equal(state.renders,0);
+ assert.equal(state.updates.length,1);assert.match(state.job.storage_path,/regular-calibration-20261209-v2/);
+});
+
+test('retained source download or geometry failure preserves the currently published files',async()=>{
+ for(const failDownload of [false,true]){
+  const {state,deps}=fixture({failDownload});state.job.total_cards=3;
+  state.job.storage_paths=[state.job.storage_path,`${orderId}/old-part2.pdf`];
+  const previous=structuredClone(state.job);
+  deps.recalibratePdf=async()=>{throw new Error('Unknown geometry');};
+  assert.equal((await regenerateOne(deps)).status,'failed');
+  assert.equal(state.updates.length,0);assert.deepEqual(state.job,previous);
+ }
 });
 
 test('a second-part rendering failure preserves the old published PDF and hides private error text',async()=>{
