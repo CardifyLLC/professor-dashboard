@@ -84,7 +84,7 @@ export async function regenerateOne({ db, prepareOrder, cardsFromOrder, generate
 
 export async function runApprovedRegeneration(deps, env = process.env) {
   const shards = Number(env.PDF_RECALIBRATION_SHARDS || 1), shard = Number(env.PDF_RECALIBRATION_SHARD || 0);
-  if (!Number.isInteger(shards) || shards < 1 || shards > 4 || !Number.isInteger(shard) || shard < 0 || shard >= shards) throw new Error('Invalid regeneration shard');
+  if (!Number.isInteger(shards) || shards < 1 || shards > 12 || !Number.isInteger(shard) || shard < 0 || shard >= shards) throw new Error('Invalid regeneration shard');
   const candidates = [];
   for (let start = 0; ; start += 200) {
     // Status is rechecked per order. Stable snapshot IDs keep shard assignment

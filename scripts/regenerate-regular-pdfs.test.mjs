@@ -140,12 +140,12 @@ test('shards partition a stable, paginated candidate set without duplicate work'
   t.mock.method(console,'log',()=>{});
   const candidates=Array.from({length:205},(_,i)=>({id:String(i).padStart(4,'0'),created_at:'2026-12-05T08:00:00Z'}));
   const counts=[];
-  for(let shard=0;shard<4;shard++) {
+  for(let shard=0;shard<12;shard++) {
     const {state,deps}=fixture({candidates,job:null});
-    const result=await runApprovedRegeneration(deps,{PDF_RECALIBRATION_SHARDS:'4',PDF_RECALIBRATION_SHARD:String(shard)});
+    const result=await runApprovedRegeneration(deps,{PDF_RECALIBRATION_SHARDS:'12',PDF_RECALIBRATION_SHARD:String(shard)});
     counts.push(result.candidates);assert.equal(state.uploads.length,0);
   }
-  assert.deepEqual(counts,[52,51,51,51]);
+  assert.deepEqual(counts,[18,17,17,17,17,17,17,17,17,17,17,17]);
 });
 
 test('recalibration workflow has no customer notification credentials and uses the fixed mode',async()=>{
