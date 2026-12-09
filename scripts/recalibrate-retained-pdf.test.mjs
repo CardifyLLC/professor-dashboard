@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts, rgb, degrees, PDFArray, decodePDFRawStream 
 import { recalibrateRetainedPdf } from './recalibrate-retained-pdf.mjs';
 const pt=72/25.4;
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3X8AAAAASUVORK5CYII=','base64');
-const xs=[-.2,-.4,-.4,-.5,-.5,-.6,-.1,-.3,-.3,-.4,-.3,-.4,-.2,-.4,-.3,-.3,-.4,-.3];
+const xs=[-.2,-.4,-.4,-.5,-.5,-.6,-.1,-.3,-.3,-.4,-.3,-.4,-.2,-.4,-.3,-.3,-.3,-.3];
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,`${a} != ${b}`);
 const decode=(pdf,page)=>{const c=page.node.Contents();return(c instanceof PDFArray?c.asArray():[c]).map(r=>Buffer.from(decodePDFRawStream(pdf.context.lookup(r)).decode()).toString()).join('\n');};
 async function fixture(kind='v1',{count=35,backs=true,unknown=false}={}){
@@ -13,12 +13,13 @@ async function fixture(kind='v1',{count=35,backs=true,unknown=false}={}){
  for(let start=0;start<count;start+=18){
   for(const back of backs?[false,true]:[false]){
    const page=pdf.addPage([457.2*pt,304.8*pt]);
-   page.drawRectangle({x:7*pt,y:(back?60.4:184.4)*pt,width:3.3*pt,height:60*pt,color:rgb(0,0,0)});
+   const shiftX=back&&kind==='v2'?.65:0,shiftY=back&&kind==='v2'?.5:0;
+   page.drawRectangle({x:(7+shiftX)*pt,y:(back?60.4-shiftY:184.4)*pt,width:3.3*pt,height:60*pt,color:rgb(0,0,0)});
    for(let slot=0;slot<Math.min(18,count-start);slot++){
     const row=Math.floor(slot/6);
-    const x=(unknown?12:kind==='v1'?9:9.7)+(slot%6)*(67+(kind==='legacy'?2.45:2.6))+(kind==='v1'?(slot===16?-.3:xs[slot]):kind==='batcher'?old[slot]:0);
-    const top=15.5+row*98.4-(kind==='v1'?row*.2:0);
-    const y=back?top:304.8-top-92;
+    const x=(unknown?12:kind==='v2'?10.2:kind==='v1'?9:9.7)+(slot%6)*(67+(kind==='v2'?5.475:kind==='legacy'?2.45:2.6))+(kind==='v2'?(slot===16?-.4:xs[slot]):kind==='v1'?xs[slot]:kind==='batcher'?old[slot]:0)+shiftX;
+    const top=15.5+row*98.4+(kind==='v2'?[.5,-.1,-.4][row]:kind==='v1'?-row*.2:0);
+    const y=back?top-shiftY:304.8-top-92;
     page.drawImage(image,{x:(x+(back?67:0))*pt,y:(y+(back?92:0))*pt,width:67*pt,height:92*pt,rotate:degrees(back?180:0)});
     page.drawRectangle({x:x*pt,y:y*pt,width:67*pt,height:92*pt,borderWidth:.1,borderColor:rgb(.78,.78,.78)});
    }
@@ -27,8 +28,8 @@ async function fixture(kind='v1',{count=35,backs=true,unknown=false}={}){
  }
  return pdf.save();
 }
-test('retained legacy, Batcher and v1 PDFs preserve artwork and use corrected front/back geometry',async()=>{
- for(const kind of ['legacy','batcher','v1']){
+test('legacy, Batcher, v1 and superseded v2 PDFs preserve artwork and use final screenshot geometry',async()=>{
+ for(const kind of ['legacy','batcher','v1','v2']){
   const source=await fixture(kind),result=await recalibrateRetainedPdf(source,35),pdf=await PDFDocument.load(result.bytes);
   assert.equal(result.report.cards,35);assert.equal(result.report.backs,35);assert.equal(result.report.pages,4);
   assert.equal(result.report.artworkUnchanged,true);assert.equal(result.report.labelsUnchanged,true);

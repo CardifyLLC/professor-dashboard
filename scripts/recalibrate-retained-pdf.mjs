@@ -10,7 +10,11 @@ const oldV1 = { ...LEGACY_DAILY_LAYOUT, marginLeft:9, gapX:2.6,
   offsetY:[0,0,0,0,0,0,-.2,-.2,-.2,-.2,-.2,-.2,-.4,-.4,-.4,-.4,-.4,-.4] };
 const oldBatcher = { ...LEGACY_DAILY_LAYOUT, gapX:2.6,
   offsetX:[0,0,0,0,0,0,0,-.2,-.1,-.2,-.2,-.2,-.2,-.3,-.4,-.5,-.6,-.6] };
-const layouts = [LEGACY_DAILY_LAYOUT, oldBatcher, oldV1, REGULAR_DAILY_LAYOUT];
+// Retain recognition of the superseded v2 slot-17 correction so any PDF
+// completed before cancellation is rebuilt to the final screenshot values.
+const oldV2 = { ...REGULAR_DAILY_LAYOUT,
+  offsetX: REGULAR_DAILY_LAYOUT.offsetX.map((x, slot) => slot === 16 ? -.4 : x) };
+const layouts = [LEGACY_DAILY_LAYOUT, oldBatcher, oldV1, oldV2, REGULAR_DAILY_LAYOUT];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const decode = (pdf, page) => {
   const contents = page.node.Contents();

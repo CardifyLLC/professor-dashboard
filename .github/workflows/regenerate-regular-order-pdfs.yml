@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Regenerate ALL Dec 4-8 Pacific PDFs with corrected v2 margins, spacing and back shift
+        description: Regenerate ALL Dec 4-8 Pacific PDFs with final v3 screenshot calibration
         required: true
         default: false
         type: boolean

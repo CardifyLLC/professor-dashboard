@@ -5,7 +5,7 @@ import { orderMetadata } from '../src/services/partnerArtwork.mjs';
 // This is a bounded, explicitly approved reprint, not a change to the normal queue.
 // Snapshot taken while Pacific "today" was still December 8.
 export const APPROVED_RECALIBRATION = Object.freeze({
-  version: 'regular-calibration-20261209-v2',
+  version: 'regular-calibration-20261209-v3',
   from: '2026-12-04T08:00:00.000Z',
   until: '2026-12-09T08:00:00.000Z',
   snapshot: '2026-12-09T07:47:07.893399Z',

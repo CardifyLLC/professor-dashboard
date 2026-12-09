@@ -15,7 +15,7 @@ const pt = mm => mm * 72 / 25.4;
 const mm = value => value * 25.4 / 72;
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
 const worker = fileURLToPath(new URL('./generate-order-pdfs.mjs', import.meta.url));
-const offsets = [-.2, -.4, -.4, -.5, -.5, -.6, -.1, -.3, -.3, -.4, -.3, -.4, -.2, -.4, -.3, -.3, -.4, -.3];
+const offsets = [-.2, -.4, -.4, -.5, -.5, -.6, -.1, -.3, -.3, -.4, -.3, -.4, -.2, -.4, -.3, -.3, -.3, -.3];
 const blocks = page => {
   const streams = page.node.Contents();
   const content = Array.from({ length: streams.size() }, (_, i) => Buffer.from(decodePDFRawStream(streams.lookup(i)).decode()).toString()).join('\n');
@@ -89,7 +89,7 @@ test('real daily worker PDF geometry: repeated sheets, partial sheet, duplex, cu
   }
   // Measured edge-to-edge gaps differ where individual X corrections differ.
   const x = images(standard.getPage(0)).map(block => mm(transforms(block)[0][4]));
-  const expectedGaps = [[5.275,5.475,5.375,5.475,5.375],[5.275,5.475,5.375,5.575,5.375],[5.275,5.575,5.475,5.375,5.575]];
+  const expectedGaps = [[5.275,5.475,5.375,5.475,5.375],[5.275,5.475,5.375,5.575,5.375],[5.275,5.575,5.475,5.475,5.475]];
   expectedGaps.forEach((row, r) => row.forEach((gap, c) => close(x[r * 6 + c + 1] - x[r * 6 + c] - 67, gap)));
   if (process.env.REGULAR_PDF_PROOF_DIR) {
     await writeFile(join(process.env.REGULAR_PDF_PROOF_DIR, 'regular-order-calibration-provisional.pdf'), standardBytes, { flag: 'wx' });

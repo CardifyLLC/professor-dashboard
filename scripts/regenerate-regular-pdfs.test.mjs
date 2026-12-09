@@ -86,18 +86,20 @@ test('completed regeneration is idempotent and does not upload or render again',
   assert.deepEqual({renders:state.renders,uploads:state.uploads.length,updates:state.updates.length,prepared:state.prepared},before);
 });
 
-test('v1 completions are replaced by v2; retained parts validate before atomic publication',async()=>{
+test('v1 and v2 completions are replaced by v3; retained parts validate before atomic publication',async()=>{
+ for(const previousVersion of ['v1','v2']){
  const {state,deps}=fixture();
  state.order.card_data=[];
  state.job.total_cards=3;state.job.total_parts=2;
- state.job.storage_path=`${orderId}/regular-calibration-20261209-v1/a.pdf`;
- state.job.storage_paths=[state.job.storage_path,`${orderId}/regular-calibration-20261209-v1/b.pdf`];
+ state.job.storage_path=`${orderId}/regular-calibration-20261209-${previousVersion}/a.pdf`;
+ state.job.storage_paths=[state.job.storage_path,`${orderId}/regular-calibration-20261209-${previousVersion}/b.pdf`];
  assert.equal(alreadyRegenerated(state.job),false);
  const counts=[];
  deps.recalibratePdf=async(bytes,count)=>{counts.push(count);assert.equal(state.updates.length,0);return {bytes:Buffer.from('%PDF-verified'),report:{cards:count}};};
  assert.equal((await regenerateOne(deps)).status,'completed');
  assert.deepEqual(counts,[2,1]);assert.equal(state.prepared,0);assert.equal(state.renders,0);
- assert.equal(state.updates.length,1);assert.match(state.job.storage_path,/regular-calibration-20261209-v2/);
+ assert.equal(state.updates.length,1);assert.match(state.job.storage_path,/regular-calibration-20261209-v3/);
+ }
 });
 
 test('retained source download or geometry failure preserves the currently published files',async()=>{
