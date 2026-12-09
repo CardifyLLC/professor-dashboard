@@ -1,6 +1,5 @@
 // Daily worker calibration; independent of browser-local BatcherPRO settings.
-// Professor confirmed unlabeled X/Y zeros on 2026-11-06.
-// A 100% duplex print proof still needs approval before deployment.
+// Regular calibration confirmed by the user on 2026-12-09.
 const zeroOffsets = Object.freeze(Array(18).fill(0));
 export const LEGACY_DAILY_LAYOUT = Object.freeze({
   marginTop: 15.5, marginLeft: 9.7, gapX: 2.45, gapY: 6.4,
@@ -8,11 +7,17 @@ export const LEGACY_DAILY_LAYOUT = Object.freeze({
 });
 export const REGULAR_DAILY_LAYOUT = Object.freeze({
   ...LEGACY_DAILY_LAYOUT,
+  marginLeft: 9,
   gapX: 2.6,
   offsetX: Object.freeze([
+    -0.2, -0.4, -0.4, -0.5, -0.5, -0.6,
+    -0.1, -0.3, -0.3, -0.4, -0.3, -0.4,
+    -0.2, -0.4, -0.3, -0.3, -0.3, -0.3,
+  ]),
+  offsetY: Object.freeze([
     0, 0, 0, 0, 0, 0,
-    0, -0.2, -0.1, -0.2, -0.2, -0.2,
-    -0.2, -0.3, -0.4, -0.5, -0.6, -0.6,
+    -0.2, -0.2, -0.2, -0.2, -0.2, -0.2,
+    -0.4, -0.4, -0.4, -0.4, -0.4, -0.4,
   ]),
 });
 

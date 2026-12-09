@@ -15,7 +15,7 @@ const pt = mm => mm * 72 / 25.4;
 const mm = value => value * 25.4 / 72;
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
 const worker = fileURLToPath(new URL('./generate-order-pdfs.mjs', import.meta.url));
-const offsets = [0, 0, 0, 0, 0, 0, 0, -.2, -.1, -.2, -.2, -.2, -.2, -.3, -.4, -.5, -.6, -.6];
+const offsets = [-.2, -.4, -.4, -.5, -.5, -.6, -.1, -.3, -.3, -.4, -.3, -.4, -.2, -.4, -.3, -.3, -.3, -.3];
 const blocks = page => {
   const streams = page.node.Contents();
   const content = Array.from({ length: streams.size() }, (_, i) => Buffer.from(decodePDFRawStream(streams.lookup(i)).decode()).toString()).join('\n');
@@ -62,8 +62,8 @@ test('real daily worker PDF geometry: repeated sheets, partial sheet, duplex, cu
       const placements = images(page);
       placements.forEach((block, slot) => {
         const [translate, rotate, scale] = transforms(block);
-        const x = 9.7 + (slot % 6) * (67 + (kind === 'standard' ? 2.6 : 2.45)) + (kind === 'standard' ? offsets[slot] : 0);
-        const top = 15.5 + Math.floor(slot / 6) * 98.4;
+        const x = (kind === 'standard' ? 9 : 9.7) + (slot % 6) * (67 + (kind === 'standard' ? 2.6 : 2.45)) + (kind === 'standard' ? offsets[slot] : 0);
+        const top = 15.5 + Math.floor(slot / 6) * 98.4 - (kind === 'standard' ? Math.floor(slot / 6) * 0.2 : 0);
         close(mm(translate[4]), x + (back ? 67 : 0));
         close(mm(translate[5]), back ? top + 92 : 304.8 - top - 92);
         close(rotate[0], back ? -1 : 1); close(rotate[3], back ? -1 : 1);
@@ -89,15 +89,15 @@ test('real daily worker PDF geometry: repeated sheets, partial sheet, duplex, cu
   }
   // Measured edge-to-edge gaps differ where individual X corrections differ.
   const x = images(standard.getPage(0)).map(block => mm(transforms(block)[0][4]));
-  const expectedGaps = [[2.6, 2.6, 2.6, 2.6, 2.6], [2.4, 2.7, 2.5, 2.6, 2.6], [2.5, 2.5, 2.5, 2.5, 2.6]];
+  const expectedGaps = [[2.4, 2.6, 2.5, 2.6, 2.5], [2.4, 2.6, 2.5, 2.7, 2.5], [2.4, 2.7, 2.6, 2.6, 2.6]];
   expectedGaps.forEach((row, r) => row.forEach((gap, c) => close(x[r * 6 + c + 1] - x[r * 6 + c] - 67, gap)));
   if (process.env.REGULAR_PDF_PROOF_DIR) {
     await writeFile(join(process.env.REGULAR_PDF_PROOF_DIR, 'regular-order-calibration-provisional.pdf'), standardBytes, { flag: 'wx' });
     await writeFile(join(process.env.REGULAR_PDF_PROOF_DIR, 'foil-legacy-regression.pdf'), foilBytes, { flag: 'wx' });
     await writeFile(join(process.env.REGULAR_PDF_PROOF_DIR, 'regular-order-measurements.json'), JSON.stringify({
-      approval: 'Unlabeled X/Y zeros confirmed; physical duplex print proof pending',
+      approval: '2026-12-09 screenshot calibration confirmed for regular stock; digital geometry verified',
       sheetMm: [457.2, 304.8], cardMm: [67, 92], baseGapMm: [2.6, 6.4],
-      frontSlotsMm: x.map((value, slot) => ({ slot: slot + 1, x: Number(value.toFixed(6)), top: 15.5 + Math.floor(slot / 6) * 98.4 })),
+      frontSlotsMm: x.map((value, slot) => ({ slot: slot + 1, x: Number(value.toFixed(6)), top: 15.5 + Math.floor(slot / 6) * 98.2 })),
       horizontalGapsByRowMm: expectedGaps, sheetCardCounts: [18, 18, 16],
       registrationBarMm: { x: 7, frontTop: 60.4, backTop: 184.4, width: 3.3, height: 60 },
       verification: 'PDF content transforms, image raster dimensions, cut outlines and registration bars checked',
