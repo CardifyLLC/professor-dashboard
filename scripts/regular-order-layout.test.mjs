@@ -62,10 +62,10 @@ test('real daily worker PDF geometry: repeated sheets, partial sheet, duplex, cu
       const placements = images(page);
       placements.forEach((block, slot) => {
         const [translate, rotate, scale] = transforms(block);
-        const x = (kind === 'standard' ? 10.2 : 9.7) + (slot % 6) * (67 + (kind === 'standard' ? 5.475 : 2.45)) + (kind === 'standard' ? offsets[slot] : 0);
+        const x = (kind === 'standard' ? 10.35 : 9.7) + (slot % 6) * (67 + (kind === 'standard' ? 5.48 : 2.45)) + (kind === 'standard' ? offsets[slot] : 0);
         const top = 15.5 + Math.floor(slot / 6) * 98.4 + (kind === 'standard' ? [0.5,-0.1,-0.4][Math.floor(slot / 6)] : 0);
-        close(mm(translate[4]), x + (back ? 67 + (kind === 'standard' ? .65 : 0) : 0));
-        close(mm(translate[5]), back ? top + 92 - (kind === 'standard' ? .5 : 0) : 304.8 - top - 92);
+        close(mm(translate[4]), x + (back ? 67 + (kind === 'standard' ? -.7 : 0) : 0));
+        close(mm(translate[5]), back ? top + 92 - (kind === 'standard' ? .6 : 0) : 304.8 - top - 92);
         close(rotate[0], back ? -1 : 1); close(rotate[3], back ? -1 : 1);
         close(rotate[1], 0); close(rotate[2], 0);
         close(mm(scale[0]), 67); close(mm(scale[3]), 92);
@@ -77,7 +77,7 @@ test('real daily worker PDF geometry: repeated sheets, partial sheet, duplex, cu
       const rectangles = blocks(page).filter(block => !block.includes(' Do') && !block.includes('BT'));
       assert.equal(rectangles.length, placements.length + 1);
       const bar = rectangles[0], [barTranslation] = transforms(bar);
-      close(mm(barTranslation[4]), 7 + (back && kind === 'standard' ? .65 : 0)); close(mm(barTranslation[5]), back ? 60.4 - (kind === 'standard' ? .5 : 0) : 184.4);
+      close(mm(barTranslation[4]), 7 + (back && kind === 'standard' ? -.7 : 0)); close(mm(barTranslation[5]), back ? 60.4 - (kind === 'standard' ? .6 : 0) : 184.4);
       const lineEnds = [...bar.matchAll(/^([^\n]+) l$/gm)].map(match => match[1].split(' ').map(Number));
       assert.ok(lineEnds.some(([x, y]) => Math.abs(mm(x) - 3.3) < 1e-6 && Math.abs(mm(y) - 60) < 1e-6));
       rectangles.slice(1).forEach((block, slot) => {
@@ -89,17 +89,17 @@ test('real daily worker PDF geometry: repeated sheets, partial sheet, duplex, cu
   }
   // Measured edge-to-edge gaps differ where individual X corrections differ.
   const x = images(standard.getPage(0)).map(block => mm(transforms(block)[0][4]));
-  const expectedGaps = [[5.275,5.475,5.375,5.475,5.375],[5.275,5.475,5.375,5.575,5.375],[5.275,5.575,5.475,5.475,5.475]];
+  const expectedGaps = [[5.28,5.48,5.38,5.48,5.38],[5.28,5.48,5.38,5.58,5.38],[5.28,5.58,5.48,5.48,5.48]];
   expectedGaps.forEach((row, r) => row.forEach((gap, c) => close(x[r * 6 + c + 1] - x[r * 6 + c] - 67, gap)));
   if (process.env.REGULAR_PDF_PROOF_DIR) {
     await writeFile(join(process.env.REGULAR_PDF_PROOF_DIR, 'regular-order-calibration-provisional.pdf'), standardBytes, { flag: 'wx' });
     await writeFile(join(process.env.REGULAR_PDF_PROOF_DIR, 'foil-legacy-regression.pdf'), foilBytes, { flag: 'wx' });
     await writeFile(join(process.env.REGULAR_PDF_PROOF_DIR, 'regular-order-measurements.json'), JSON.stringify({
-      approval: '2026-12-09 screenshot calibration confirmed for regular stock; digital geometry verified',
-      sheetMm: [457.2, 304.8], cardMm: [67, 92], baseGapMm: [5.475, 6.4], backShiftMm: [.65,.5],
+      approval: '2026-12-10 screenshot calibration confirmed for regular stock; digital geometry verified',
+      sheetMm: [457.2, 304.8], cardMm: [67, 92], baseGapMm: [5.48, 6.4], backShiftMm: [-.7,.6],
       frontSlotsMm: x.map((value, slot) => ({ slot: slot + 1, x: Number(value.toFixed(6)), top: 15.5 + Math.floor(slot / 6) * 98.4 + [.5,-.1,-.4][Math.floor(slot/6)] })),
       horizontalGapsByRowMm: expectedGaps, sheetCardCounts: [18, 18, 16],
-      registrationBarMm: { frontX: 7, backX: 7.65, frontTop: 60.4, backTop: 184.9, width: 3.3, height: 60 },
+      registrationBarMm: { frontX: 7, backX: 6.3, frontTop: 60.4, backTop: 185, width: 3.3, height: 60 },
       verification: 'PDF content transforms, image raster dimensions, cut outlines and registration bars checked',
     }, null, 2), { flag: 'wx' });
   }

@@ -54,8 +54,8 @@ function fixture(overrides = {}) {
 
 test('only approved Pacific dates, paid/shipped regular orders and original snapshot qualify',()=>{
   const {state}=fixture();
-  for (const created_at of [APPROVED_RECALIBRATION.from,'2026-12-09T07:47:07.893Z']) assert.equal(eligibleOrder({...state.order,created_at}),true);
-  for (const created_at of ['2026-12-04T07:59:59Z','2026-12-09T07:47:08Z','2026-12-09T08:00:00Z']) assert.equal(eligibleOrder({...state.order,created_at}),false);
+  for (const created_at of [APPROVED_RECALIBRATION.from, APPROVED_RECALIBRATION.snapshot]) assert.equal(eligibleOrder({...state.order,created_at}),true);
+  for (const created_at of [new Date(Date.parse(APPROVED_RECALIBRATION.from)-1).toISOString(),new Date(Date.parse(APPROVED_RECALIBRATION.snapshot)+1).toISOString(),APPROVED_RECALIBRATION.until]) assert.equal(eligibleOrder({...state.order,created_at}),false);
   assert.equal(eligibleOrder({...state.order,status:'shipped'}),true);
   for (const status of ['pending','cancelled','refunded']) assert.equal(eligibleOrder({...state.order,status}),false);
   assert.equal(eligibleOrder({...state.order,payment_status:'refunded'}),false);
@@ -86,8 +86,8 @@ test('completed regeneration is idempotent and does not upload or render again',
   assert.deepEqual({renders:state.renders,uploads:state.uploads.length,updates:state.updates.length,prepared:state.prepared},before);
 });
 
-test('v1 and v2 completions are replaced by v3; retained parts validate before atomic publication',async()=>{
- for(const previousVersion of ['v1','v2']){
+test('v1, v2 and v3 completions are replaced by v4; retained parts validate before atomic publication',async()=>{
+ for(const previousVersion of ['v1','v2','v3']){
  const {state,deps}=fixture();
  state.order.card_data=[];
  state.job.total_cards=3;state.job.total_parts=2;
@@ -98,7 +98,7 @@ test('v1 and v2 completions are replaced by v3; retained parts validate before a
  deps.recalibratePdf=async(bytes,count)=>{counts.push(count);assert.equal(state.updates.length,0);return {bytes:Buffer.from('%PDF-verified'),report:{cards:count}};};
  assert.equal((await regenerateOne(deps)).status,'completed');
  assert.deepEqual(counts,[2,1]);assert.equal(state.prepared,0);assert.equal(state.renders,0);
- assert.equal(state.updates.length,1);assert.match(state.job.storage_path,/regular-calibration-20261209-v3/);
+ assert.equal(state.updates.length,1);assert.match(state.job.storage_path,/regular-calibration-20261210-v4/);
  }
 });
 
@@ -177,6 +177,6 @@ test('shards partition a stable, paginated candidate set without duplicate work'
 
 test('recalibration workflow has no customer notification credentials and uses the fixed mode',async()=>{
   const workflow=await readFile(new URL('../.github/workflows/regenerate-regular-order-pdfs.yml',import.meta.url),'utf8');
-  assert.ok(workflow.includes('--regenerate-regular-20261209'));
+  assert.ok(workflow.includes('--regenerate-regular-20261210'));
   assert.doesNotMatch(workflow,/RESEND|GMAIL|ORDER_PDF_WEBHOOK_SECRET|OPERATIONS_ALERT_WEBHOOK/);
 });

@@ -3,12 +3,12 @@ import { dailyLayoutForOrder, REGULAR_DAILY_LAYOUT } from './regular-order-layou
 import { orderMetadata } from '../src/services/partnerArtwork.mjs';
 
 // This is a bounded, explicitly approved reprint, not a change to the normal queue.
-// Snapshot taken while Pacific "today" was still December 8.
+// Paid regular orders from December 5 through the December 10 snapshot (Pacific).
 export const APPROVED_RECALIBRATION = Object.freeze({
-  version: 'regular-calibration-20261209-v3',
-  from: '2026-12-04T08:00:00.000Z',
-  until: '2026-12-09T08:00:00.000Z',
-  snapshot: '2026-12-09T07:47:07.893399Z',
+  version: 'regular-calibration-20261210-v4',
+  from: '2026-12-05T08:00:00.000Z',
+  until: '2026-12-11T08:00:00.000Z',
+  snapshot: '2026-12-10T11:06:05.759108Z',
 });
 const config = APPROVED_RECALIBRATION;
 const pathsOf = job => Array.isArray(job.storage_paths) && job.storage_paths.length ? job.storage_paths : job.storage_path ? [job.storage_path] : [];

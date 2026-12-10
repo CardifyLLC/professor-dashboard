@@ -1,5 +1,5 @@
 // Daily worker calibration; independent of browser-local BatcherPRO settings.
-// Regular calibration confirmed by the user on 2026-12-09.
+// Regular calibration confirmed by the user on 2026-12-10.
 const zeroOffsets = Object.freeze(Array(18).fill(0));
 export const LEGACY_DAILY_LAYOUT = Object.freeze({
   marginTop: 15.5, marginLeft: 9.7, gapX: 2.45, gapY: 6.4,
@@ -8,9 +8,9 @@ export const LEGACY_DAILY_LAYOUT = Object.freeze({
 });
 export const REGULAR_DAILY_LAYOUT = Object.freeze({
   ...LEGACY_DAILY_LAYOUT,
-  marginLeft: 10.2,
-  gapX: 5.475,
-  backShiftX: 0.65, backShiftY: 0.5,
+  marginLeft: 10.35,
+  gapX: 5.48,
+  backShiftX: -0.7, backShiftY: 0.6,
   offsetX: Object.freeze([
     -0.2, -0.4, -0.4, -0.5, -0.5, -0.6,
     -0.1, -0.3, -0.3, -0.4, -0.3, -0.4,

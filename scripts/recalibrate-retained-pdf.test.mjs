@@ -13,12 +13,12 @@ async function fixture(kind='v1',{count=35,backs=true,unknown=false}={}){
  for(let start=0;start<count;start+=18){
   for(const back of backs?[false,true]:[false]){
    const page=pdf.addPage([457.2*pt,304.8*pt]);
-   const shiftX=back&&kind==='v2'?.65:0,shiftY=back&&kind==='v2'?.5:0;
+   const shiftX=back&&['v2','v3'].includes(kind)?.65:0,shiftY=back&&['v2','v3'].includes(kind)?.5:0;
    page.drawRectangle({x:(7+shiftX)*pt,y:(back?60.4-shiftY:184.4)*pt,width:3.3*pt,height:60*pt,color:rgb(0,0,0)});
    for(let slot=0;slot<Math.min(18,count-start);slot++){
     const row=Math.floor(slot/6);
-    const x=(unknown?12:kind==='v2'?10.2:kind==='v1'?9:9.7)+(slot%6)*(67+(kind==='v2'?5.475:kind==='legacy'?2.45:2.6))+(kind==='v2'?(slot===16?-.4:xs[slot]):kind==='v1'?xs[slot]:kind==='batcher'?old[slot]:0)+shiftX;
-    const top=15.5+row*98.4+(kind==='v2'?[.5,-.1,-.4][row]:kind==='v1'?-row*.2:0);
+    const x=(unknown?12:['v2','v3'].includes(kind)?10.2:kind==='v1'?9:9.7)+(slot%6)*(67+(['v2','v3'].includes(kind)?5.475:kind==='legacy'?2.45:2.6))+(['v2','v3'].includes(kind)?(kind==='v2'&&slot===16?-.4:xs[slot]):kind==='v1'?xs[slot]:kind==='batcher'?old[slot]:0)+shiftX;
+    const top=15.5+row*98.4+(['v2','v3'].includes(kind)?[.5,-.1,-.4][row]:kind==='v1'?-row*.2:0);
     const y=back?top-shiftY:304.8-top-92;
     page.drawImage(image,{x:(x+(back?67:0))*pt,y:(y+(back?92:0))*pt,width:67*pt,height:92*pt,rotate:degrees(back?180:0)});
     page.drawRectangle({x:x*pt,y:y*pt,width:67*pt,height:92*pt,borderWidth:.1,borderColor:rgb(.78,.78,.78)});
@@ -28,8 +28,8 @@ async function fixture(kind='v1',{count=35,backs=true,unknown=false}={}){
  }
  return pdf.save();
 }
-test('legacy, Batcher, v1 and superseded v2 PDFs preserve artwork and use final screenshot geometry',async()=>{
- for(const kind of ['legacy','batcher','v1','v2']){
+test('legacy, Batcher, v1, v2 and v3 PDFs preserve artwork and use final screenshot geometry',async()=>{
+ for(const kind of ['legacy','batcher','v1','v2','v3']){
   const source=await fixture(kind),result=await recalibrateRetainedPdf(source,35),pdf=await PDFDocument.load(result.bytes);
   assert.equal(result.report.cards,35);assert.equal(result.report.backs,35);assert.equal(result.report.pages,4);
   assert.equal(result.report.artworkUnchanged,true);assert.equal(result.report.labelsUnchanged,true);
@@ -39,12 +39,12 @@ test('legacy, Batcher, v1 and superseded v2 PDFs preserve artwork and use final 
    const placements=blocks.filter(b=>b.includes(' Do'));
    placements.forEach((b,slot)=>{
     const t=b.match(/1 0 0 1 ([\d.e+-]+) ([\d.e+-]+) cm/);
-    const x=10.2+(slot%6)*72.475+xs[slot];
+    const x=10.35+(slot%6)*72.48+xs[slot];
     const top=15.5+Math.floor(slot/6)*98.4+[.5,-.1,-.4][Math.floor(slot/6)];
-    close(Number(t[1])/pt,x+(back?67.65:0));close(Number(t[2])/pt,back?top+91.5:212.8-top);
+    close(Number(t[1])/pt,x+(back?66.3:0));close(Number(t[2])/pt,back?top+91.4:212.8-top);
    });
    const bar=blocks.find(b=>/0 0 0 rg\n0 w/.test(b)),t=bar.match(/1 0 0 1 ([\d.e+-]+) ([\d.e+-]+) cm/);
-   close(Number(t[1])/pt,back?7.65:7);close(Number(t[2])/pt,back?59.9:184.4);
+   close(Number(t[1])/pt,back?6.3:7);close(Number(t[2])/pt,back?59.8:184.4);
   }
   // Reapplying the corrected layout is stable, not another relative shift.
   const again=await recalibrateRetainedPdf(result.bytes,35);

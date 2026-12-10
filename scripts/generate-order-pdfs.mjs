@@ -33,7 +33,7 @@ class MissingOrderImageError extends Error {}
 const partnerArtwork = createPartnerPdfArtworkClient();
 
 const mode = process.argv[2];
-if (mode && !['--sample', '--stage-order', '--regenerate-regular-20261209'].includes(mode)) throw new Error('Unknown worker option');
+if (mode && !['--sample', '--stage-order', '--regenerate-regular-20261210'].includes(mode)) throw new Error('Unknown worker option');
 if (mode !== '--sample' && (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY)) {
   throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.');
 }
@@ -472,7 +472,7 @@ if (mode === '--sample') {
     await writeFile(join(directory, name), bytes, { flag: 'wx' });
   }
   console.log('All parts staged locally for review:', directory);
-} else if (mode === '--regenerate-regular-20261209') {
+} else if (mode === '--regenerate-regular-20261210') {
   const result = await runApprovedRegeneration({ db: supabase, prepareOrder: order => partnerArtwork.prepareOrder(order), cardsFromOrder, generatePdf, recalibratePdf: recalibrateRetainedPdf, maxCardsPerFile: MAX_CARDS_PER_FILE });
   if (result.failed) process.exitCode = 1;
 } else {

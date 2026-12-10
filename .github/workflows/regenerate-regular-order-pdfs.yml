@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Regenerate ALL Dec 4-8 Pacific PDFs with final v3 screenshot calibration
+        description: Regenerate paid regular Dec 5-10 Pacific PDFs through the approved snapshot with v4 calibration
         required: true
         default: false
         type: boolean
 
 concurrency:
-  group: regular-pdf-calibration-20261209
+  group: regular-pdf-calibration-20261210
   cancel-in-progress: false
 
 permissions:
@@ -50,4 +50,4 @@ jobs:
       - name: Verify regeneration safeguards
         run: node --test scripts/regenerate-regular-pdfs.test.mjs scripts/recalibrate-retained-pdf.test.mjs
       - name: Generate and atomically publish replacement PDFs
-        run: node scripts/generate-order-pdfs.mjs --regenerate-regular-20261209
+        run: node scripts/generate-order-pdfs.mjs --regenerate-regular-20261210
