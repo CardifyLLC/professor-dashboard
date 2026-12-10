@@ -1,5 +1,6 @@
 import { createDashboardAuthorization, DashboardAccessError as HttpError } from './dashboard-access.mjs';
 import { orderMetadata, partnerCards } from '../src/services/partnerArtwork.mjs';
+import { batcherOrderDateRange } from '../src/services/batcherOrderDate.mjs';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const FIELDS = 'id,customer_name,created_at,quantity,status,payment_status,card_data,card_images,metadata';
@@ -45,17 +46,20 @@ export function createTeamBatcherHandler({createClient,env=process.env,fetchImpl
       const grant=await access.permissions(identity,true);
       if (!grant.permissions.includes('batcher')) throw new HttpError(403,'Ask an administrator to enable Batcher PRO.');
       const params=new URL(request.url,'https://dashboard.invalid').searchParams;
-      if ([...params.keys()].some(key=>!['order','offset','kind','index','field','file'].includes(key) || params.getAll(key).length!==1)) throw new HttpError(400,'Invalid Batcher parameters.');
+      if ([...params.keys()].some(key=>!['order','offset','date','kind','index','field','file'].includes(key) || params.getAll(key).length!==1)) throw new HttpError(400,'Invalid Batcher parameters.');
       const db=access.db(), id=params.get('order');
       const recheck=()=>access.recheck(identity,'batcher');
       if (!id) {
-        if ([...params.keys()].some(key=>key!=='offset') || !/^\d{1,6}$/.test(params.get('offset') || '0')) throw new HttpError(400,'Invalid Batcher page.');
+        if ([...params.keys()].some(key=>!['offset','date'].includes(key)) || !/^\d{1,6}$/.test(params.get('offset') || '0')) throw new HttpError(400,'Invalid Batcher page.');
+        let bounds;
+        try { bounds=batcherOrderDateRange(params.get('date')); } catch { throw new HttpError(400,'Choose a valid order date.'); }
+        if (!bounds) throw new HttpError(400,'Choose an order date before loading cards.');
         const offset=Number(params.get('offset') || 0);
-        const orders=fail(await db.from('orders').select(FIELDS).in('status',['paid','PAID','processing','PROCESSING']).order('created_at',{ascending:false}).order('id').range(offset,offset+PAGE));
+        const orders=fail(await db.from('orders').select(FIELDS).in('status',['paid','PAID','processing','PROCESSING']).gte('created_at',bounds.start).lt('created_at',bounds.end).order('created_at',{ascending:false}).order('id').range(offset,offset+PAGE));
         await recheck();
         return send(200,{orders:orders.slice(0,PAGE).filter(ready).map(project),nextOffset:orders.length>PAGE ? offset+PAGE : null});
       }
-      if (!UUID.test(id) || params.has('offset')) throw new HttpError(400,'Invalid Batcher order.');
+      if (!UUID.test(id) || params.has('offset') || params.has('date')) throw new HttpError(400,'Invalid Batcher order.');
       const order=fail(await db.from('orders').select(FIELDS).eq('id',id).maybeSingle());
       if (!order || !ready(order)) throw new HttpError(404,'This order is not available in Batcher PRO.');
       const partner=Boolean(orderMetadata(order).partnerCartId), kind=params.get('kind');

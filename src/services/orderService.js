@@ -1,4 +1,5 @@
 import { pacificMidnightToUtc, nextCalendarDate } from './orderDates.mjs';
+import { batcherOrderDateRange } from './batcherOrderDate.mjs';
 export { getCurrentPacificDate } from './orderDates.mjs';
 import { isPartnerImage, isPartnerOrder } from './partnerArtwork.mjs';
 import { loadPartnerArtwork, partnerOrderRequest } from './partnerOrders';
@@ -131,20 +132,32 @@ export const fetchAffiliateOrders = async () => {
  * This is much faster than fetching all orders then filtering client-side.
  * @returns {Promise<Array>} Paid orders with card_images
  */
-export const fetchPaidOrdersForBatcher = async () => {
-    const { data, error } = await ordersClient
+export const fetchPaidOrdersForBatcher = async (date, { signal } = {}) => {
+    const bounds = batcherOrderDateRange(date);
+    if (!bounds) return [];
+    const data = [];
+    const pageSize = 250;
+    for (let offset = 0; ; offset += pageSize) {
+      signal?.throwIfAborted();
+      let query = ordersClient
         .from('orders')
         .select('id, customer_name, status, created_at, quantity, card_images, card_data, metadata')
         .in('status', ['paid', 'PAID', 'processing', 'PROCESSING'])
-        .order('created_at', { ascending: false });
-
-    if (error) {
-        console.error('Error fetching paid orders:', error);
-        throw error;
+        .gte('created_at', bounds.start)
+        .lt('created_at', bounds.end)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(offset, offset + pageSize - 1);
+      if (signal) query = query.abortSignal(signal);
+      const { data: page, error } = await query;
+      if (error) throw error;
+      data.push(...(page || []));
+      if (!page || page.length < pageSize) break;
     }
     const orders = (data || []).filter(order => order.metadata?.productType !== 'cardstock' && (String(order.status).toLowerCase()==='paid' || isPartnerOrder(order)));
     const result = [];
     for (let i=0;i<orders.length;i+=4) {
+        signal?.throwIfAborted();
         result.push(...await Promise.all(orders.slice(i,i+4).map(order => loadPartnerArtwork(order,false))));
     }
     return result;

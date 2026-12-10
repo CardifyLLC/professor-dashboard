@@ -2,13 +2,14 @@ import { labelJsPdfPages, pageCustomerName } from '../services/pdfExportLabels.m
 import { batcherExportBaseName } from '../services/pdfExportNames.mjs';
 import { getPacificDate } from '../services/orderDates.mjs';
 import OrderImage from './OrderImage';
+import BatcherOrderDatePicker from './BatcherOrderDatePicker';
 import { dashboardAccessRequest } from '../services/dashboardAccess';
 import { fetchTeamBatcherOrders, isTeamArtwork, resolveTeamArtwork, teamBatcherOrder } from '../services/teamBatcher';
 import { isPartnerOrder, isPartnerImage } from '../services/partnerArtwork.mjs';
 import { resolveOrderImage as resolveAdminOrderImage, partnerOrderRequest } from '../services/partnerOrders';
 import React, { useState, useRef, useEffect, createContext, useContext } from 'react';
 import { jsPDF } from 'jspdf';
-import { Upload, FileText, Settings, Download, Layers, X, Grid, Image as ImageIcon, RefreshCw, ArrowRight, ArrowLeft, ZoomIn, ZoomOut, Move, RotateCcw, Eye, Printer, Save, FolderOpen, Trash2, RotateCw, Layout, GripVertical, Hand, MousePointer2, AlignCenterVertical, Scissors, ImagePlus, Images, Sparkles, Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Upload, FileText, Settings, Download, Layers, X, Grid, Image as ImageIcon, RefreshCw, ArrowRight, ArrowLeft, ZoomIn, ZoomOut, Move, RotateCcw, Eye, Printer, Save, FolderOpen, Trash2, RotateCw, Layout, GripVertical, Hand, MousePointer2, AlignCenterVertical, Scissors, ImagePlus, Images, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import BeautifulExportModal from './BeautifulExportModal';
 import { fetchPaidOrdersForBatcher, fetchOrderById, getOrderImageUrl as getAdminOrderImageUrl, updateOrderCardData, updateOrderCardImages } from '../services/orderService';
 
@@ -194,7 +195,9 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
   const [isLoadingPaidOrders, setIsLoadingPaidOrders] = useState(false);
   const [partnerLoadErrors,setPartnerLoadErrors] = useState([]);
   const [paidOrdersLoaded, setPaidOrdersLoaded] = useState(false);
-  const didAutoLoadPaidOrdersRef = useRef(false);
+  const orderLoadSequence = useRef(0);
+  const activeOrderLoad = useRef(null);
+  const [orderLoadError, setOrderLoadError] = useState('');
   const [exportScopeModal, setExportScopeModal] = useState({
     open: false,
     mode: 'pdf', // 'pdf' | 'mask'
@@ -203,10 +206,7 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
   });
 
   // Date filter state
-  const [selectedDate, setSelectedDate] = useState(null); // null = all dates
-  const [availableDates, setAvailableDates] = useState([]);
-  const [isDateDropdownOpen, setIsDateDropdownOpen] = useState(false);
-  const [allLoadedCards, setAllLoadedCards] = useState([]); // Store all cards before filtering
+  const [selectedDate, setSelectedDate] = useState(''); // Empty until a date is explicitly chosen.
   const [mergeNextOrder, setMergeNextOrder] = useState(false); // Track if we're merging next order into current sheet
 
   // Customer navigation state
@@ -226,13 +226,8 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
 
   // --- Effects ---
 
-  // Automatically load paid orders on component mount
-  useEffect(() => {
-    // In dev StrictMode this effect runs twice; guard to avoid duplicating cards.
-    if (didAutoLoadPaidOrdersRef.current) return;
-    didAutoLoadPaidOrdersRef.current = true;
-    loadPaidOrders(true); // Pass true to indicate auto-load
-  }, []); // Only run once on mount
+  // Leaving Batcher must not leave a request that can repopulate the editor.
+  useEffect(() => () => activeOrderLoad.current?.abort(), []);
 
   // Shortcuts
   useEffect(() => {
@@ -466,6 +461,7 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
   }, [autoFitZoom, PAGE_WIDTH_MM, sidebarWidth, showSidebar]);
 
   const handleFrontUpload = (e) => {
+    if (e.target.files?.length) cancelPendingOrderLoad();
     const files = Array.from(e.target.files);
     // Use the currently active customer (from top-level scope) to group these new cards with them
     const activeCustomerName = currentCustomer || undefined;
@@ -774,7 +770,6 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
           console.error('Upscaled image saved locally but failed to update Supabase order card_data:', persistError);
         }
         setFrontImages(applyUpscaledImage);
-        setAllLoadedCards(applyUpscaledImage);
         setUpscaleProgress({
           completed: index + 1,
           total: tasks.length,
@@ -947,36 +942,31 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
     return reorganized;
   };
 
-  // Load paid orders and populate cards grouped by customer
-  const loadPaidOrders = async (isAutoLoad = false) => {
+  // Read only the chosen Pacific day before expanding cards by customer.
+  const loadPaidOrders = async (date) => {
+    activeOrderLoad.current?.abort();
+    const sequence = ++orderLoadSequence.current;
+    const controller = new AbortController();
+    activeOrderLoad.current = controller;
+    const isCurrent = () => mounted.current && sequence === orderLoadSequence.current && !controller.signal.aborted;
+    setSelectedDate(date || '');
+    setFrontImages([]);
+    setBackImage(null);
+    setPartnerLoadErrors([]);
+    setOrderLoadError('');
+    setPaidOrdersLoaded(false);
+    setCurrentCustomerIndex(0);
+    setPreviewPage(0);
+    setSelectedSlot(null);
+    if (!date) { setIsLoadingPaidOrders(false); return; }
     setIsLoadingPaidOrders(true);
     try {
-      const paidOrders = teamAccess ? await fetchTeamBatcherOrders() : await fetchPaidOrdersForBatcher();
-      if (teamAccess && !mounted.current) return;
+      const options = { signal: controller.signal };
+      const paidOrders = teamAccess ? await fetchTeamBatcherOrders(date, options) : await fetchPaidOrdersForBatcher(date, options);
+      if (!isCurrent()) return;
       setPartnerLoadErrors(paidOrders.filter(order=>isPartnerOrder(order) && !order.partnerArtwork?.ready).map(order=>`#${order.id.slice(0,8)}: ${order.partnerArtwork?.error || 'artwork is not ready; open the order for details'}`));
 
-      if (paidOrders.length === 0) {
-        if (!isAutoLoad) {
-          alert('No paid orders found.');
-        }
-        setIsLoadingPaidOrders(false);
-        setPaidOrdersLoaded(true);
-        return;
-      }
-
-      // Extract unique dates from orders
-      const uniqueDates = new Set();
-      paidOrders.forEach(order => {
-        if (order.created_at) {
-          // Format date as YYYY-MM-DD
-          const dateStr = getPacificDate(order.created_at);
-          uniqueDates.add(dateStr);
-        }
-      });
-
-      // Sort dates in descending order (newest first)
-      const sortedDates = Array.from(uniqueDates).sort((a, b) => b.localeCompare(a));
-      setAvailableDates(sortedDates);
+      if (paidOrders.length === 0) { setPaidOrdersLoaded(true); return; }
 
       // Sort orders by date (newest first) so recent orders appear at position 1
       const sortedPaidOrders = [...paidOrders].sort((a, b) => {
@@ -1126,40 +1116,28 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
 
       // Store all cards and set them as frontImages
       const reorganizedCards = reorganizeCardsByCustomer(newCards);
-      setAllLoadedCards(reorganizedCards);
       setFrontImages(reorganizedCards);
 
       setPaidOrdersLoaded(true);
 
-      // Only show alert if manually triggered (not auto-load)
-      if (!isAutoLoad) {
-        alert(`Loaded ${newCards.length} cards from ${Object.keys(ordersByCustomer).length} paid customer(s).`);
-      } else {
-        console.log(`Auto-loaded ${newCards.length} cards from ${Object.keys(ordersByCustomer).length} paid customer(s).`);
-      }
     } catch (error) {
-      console.error('Error loading paid orders:', error);
-      if (teamAccess) { setPartnerLoadErrors([error.message]); if ([401,403].includes(error.status)) onAccessLost?.(); }
-      if (!isAutoLoad) {
-        alert('Failed to load paid orders. Please try again.');
-      }
-      setPaidOrdersLoaded(true); // Mark as loaded even on error to prevent retry loops
+      if (!isCurrent()) return;
+      console.error('Error loading selected order date:', error);
+      setOrderLoadError(error.message || 'Could not load this date. Please retry.');
+      if (teamAccess && [401,403].includes(error.status)) onAccessLost?.();
     } finally {
-      setIsLoadingPaidOrders(false);
+      if (isCurrent()) setIsLoadingPaidOrders(false);
     }
   };
 
-  // Filter cards by selected date
-  useEffect(() => {
-    if (!selectedDate) {
-      // Show all cards when no date is selected
-      setFrontImages(allLoadedCards);
-    } else {
-      // Filter cards by selected date
-      const filtered = allLoadedCards.filter(card => card.orderDate === selectedDate);
-      setFrontImages(filtered);
-    }
-  }, [selectedDate, allLoadedCards]);
+  const cancelPendingOrderLoad = () => {
+    activeOrderLoad.current?.abort();
+    ++orderLoadSequence.current;
+    setSelectedDate('');
+    setIsLoadingPaidOrders(false);
+    setPaidOrdersLoaded(false);
+    setOrderLoadError('');
+  };
 
   // Get card count for each customer
   const getCustomerCardCount = (customerName) => {
@@ -1212,28 +1190,6 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
       setCurrentCustomerIndex(0);
     }
   }, [uniqueCustomers.length]);
-
-  // Format date for display (e.g., "December 18, 2025")
-  const formatDateForDisplay = (dateStr) => {
-    if (!dateStr) return 'Unknown Date';
-    const date = new Date(dateStr + 'T00:00:00'); // Add time to avoid timezone issues
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-  };
-
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (isDateDropdownOpen && !e.target.closest('.date-dropdown-container')) {
-        setIsDateDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isDateDropdownOpen]);
 
   const urlToBase64 = async (url) => {
     if (!url) return null;
@@ -1291,6 +1247,7 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
   const importProject = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    cancelPendingOrderLoad();
     setIsLoadingProject(true);
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -1979,80 +1936,7 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
                       <RotateCcw className="w-3 h-3" /> Back
                     </button>
 
-                    {/* Date Filter Dropdown - Always visible */}
-                    <div className="relative date-dropdown-container ml-1">
-                      <button
-                        onClick={() => setIsDateDropdownOpen(!isDateDropdownOpen)}
-                        className="flex items-center gap-2 px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded transition-colors text-xs font-semibold min-w-[160px] justify-between"
-                        title="Filter by order date"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                          <span className="truncate">
-                            {selectedDate ? formatDateForDisplay(selectedDate) : 'All Dates'}
-                          </span>
-                        </div>
-                        <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isDateDropdownOpen ? 'rotate-180' : ''}`} />
-                      </button>
-
-                      {/* Dropdown Menu */}
-                      {isDateDropdownOpen && (
-                        <div className="absolute top-full right-0 mt-2 w-64 bg-slate-800 border border-slate-700 rounded-lg shadow-xl z-[100] overflow-hidden">
-                          <div className="max-h-80 overflow-y-auto">
-                            {/* All Dates Option */}
-                            <button
-                              onClick={() => {
-                                setSelectedDate(null);
-                                setIsDateDropdownOpen(false);
-                              }}
-                              className={`w-full px-4 py-2.5 text-left text-xs font-medium transition-colors flex items-center gap-2 ${!selectedDate
-                                ? 'bg-blue-600 text-white'
-                                : 'text-slate-300 hover:bg-slate-700'
-                                }`}
-                            >
-                              <Calendar className="w-3.5 h-3.5" />
-                              <span>All Dates</span>
-                              <span className="ml-auto text-[10px] bg-blue-500 px-1.5 py-0.5 rounded">
-                                {allLoadedCards.length || frontImages.length} cards
-                              </span>
-                            </button>
-
-                            {/* Individual Date Options */}
-                            {availableDates.length > 0 ? (
-                              availableDates.map((date) => {
-                                const cardCount = allLoadedCards.filter(card => card.orderDate === date).length;
-                                return (
-                                  <button
-                                    key={date}
-                                    onClick={() => {
-                                      setSelectedDate(date);
-                                      setIsDateDropdownOpen(false);
-                                    }}
-                                    className={`w-full px-4 py-2.5 text-left text-xs font-medium transition-colors flex items-center gap-2 border-t border-slate-700/50 ${selectedDate === date
-                                      ? 'bg-blue-600 text-white'
-                                      : 'text-slate-300 hover:bg-slate-700'
-                                      }`}
-                                  >
-                                    <Calendar className="w-3.5 h-3.5" />
-                                    <span className="flex-1 truncate">{formatDateForDisplay(date)}</span>
-                                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${selectedDate === date
-                                      ? 'bg-blue-500'
-                                      : 'bg-slate-600'
-                                      }`}>
-                                      {cardCount} cards
-                                    </span>
-                                  </button>
-                                );
-                              })
-                            ) : (
-                              <div className="px-4 py-2.5 text-xs text-slate-400 border-t border-slate-700/50">
-                                No dates found in orders
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <BatcherOrderDatePicker date={selectedDate} onChange={loadPaidOrders} loading={isLoadingPaidOrders} disabled={generating || isUpscaling || isLoadingProject} />
                   </div>
                 </div>
 
@@ -2464,10 +2348,10 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
                         <div className="space-y-6">
                           {/* Load Paid Orders - Moved to top for visibility */}
                           <div>
-                            <label className="block text-xs font-semibold text-slate-500 mb-3">Auto-Load Paid Orders</label>
+                            <label className="block text-xs font-semibold text-slate-500 mb-3">Orders for selected date</label>
                             <button
-                              onClick={() => loadPaidOrders(false)}
-                              disabled={isLoadingPaidOrders}
+                              onClick={() => loadPaidOrders(selectedDate)}
+                              disabled={isLoadingPaidOrders || !selectedDate}
                               className="w-full flex items-center justify-center gap-2 h-12 border-2 border-dashed border-green-200 rounded-lg cursor-pointer bg-green-50 hover:bg-green-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               {isLoadingPaidOrders ? (
@@ -2478,12 +2362,12 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
                               ) : (
                                 <>
                                   <Download className="w-4 h-4 text-green-500" />
-                                  <span className="text-xs text-green-600 font-medium">Reload Paid Orders</span>
+                                  <span className="text-xs text-green-600 font-medium">Reload selected date</span>
                                 </>
                               )}
                             </button>
                             <p className="text-xs text-slate-400 mt-2">
-                              {paidOrdersLoaded ? 'Cards loaded automatically on page load' : 'Loading cards from paid orders...'}
+                              {selectedDate ? 'Only paid orders for the selected Pacific date are loaded.' : 'Choose an order date above to load its cards.'}
                             </p>
                           </div>
 
@@ -2859,6 +2743,11 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
                     onMouseUp={handleMouseUp}
                     onMouseLeave={handleMouseUp}
                   >
+                    {!isLoadingPaidOrders && (orderLoadError || frontImages.length === 0) && (
+                      <div className="p-5 text-sm text-slate-300" role={orderLoadError ? 'alert' : 'status'}>
+                        {orderLoadError || (paidOrdersLoaded ? 'No printable paid orders found for this date.' : 'Choose an order date above to load cards, or upload your own images.')}
+                      </div>
+                    )}
                     {isLoadingPaidOrders && (
                       <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
                         <div className="w-full max-w-md mx-4 bg-[var(--bg-card)] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.55)] border border-[var(--border-color)] px-6 py-5 flex items-center gap-4 ring-1 ring-white/10 bg-gradient-to-b from-white/5 to-transparent">
@@ -3246,80 +3135,7 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
                 <RotateCcw className="w-3 h-3" /> Back
               </button>
 
-              {/* Date Filter Dropdown - Always visible */}
-              <div className="relative date-dropdown-container ml-1">
-                <button
-                  onClick={() => setIsDateDropdownOpen(!isDateDropdownOpen)}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded transition-colors text-xs font-semibold min-w-[160px] justify-between"
-                  title="Filter by order date"
-                >
-                  <div className="flex items-center gap-2">
-                    <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                    <span className="truncate">
-                      {selectedDate ? formatDateForDisplay(selectedDate) : 'All Dates'}
-                    </span>
-                  </div>
-                  <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isDateDropdownOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {/* Dropdown Menu */}
-                {isDateDropdownOpen && (
-                  <div className="absolute top-full right-0 mt-2 w-64 bg-slate-800 border border-slate-700 rounded-lg shadow-xl z-[100] overflow-hidden">
-                    <div className="max-h-80 overflow-y-auto">
-                      {/* All Dates Option */}
-                      <button
-                        onClick={() => {
-                          setSelectedDate(null);
-                          setIsDateDropdownOpen(false);
-                        }}
-                        className={`w-full px-4 py-2.5 text-left text-xs font-medium transition-colors flex items-center gap-2 ${!selectedDate
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-300 hover:bg-slate-700'
-                          }`}
-                      >
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>All Dates</span>
-                        <span className="ml-auto text-[10px] bg-blue-500 px-1.5 py-0.5 rounded">
-                          {allLoadedCards.length || frontImages.length} cards
-                        </span>
-                      </button>
-
-                      {/* Individual Date Options */}
-                      {availableDates.length > 0 ? (
-                        availableDates.map((date) => {
-                          const cardCount = allLoadedCards.filter(card => card.orderDate === date).length;
-                          return (
-                            <button
-                              key={date}
-                              onClick={() => {
-                                setSelectedDate(date);
-                                setIsDateDropdownOpen(false);
-                              }}
-                              className={`w-full px-4 py-2.5 text-left text-xs font-medium transition-colors flex items-center gap-2 border-t border-slate-700/50 ${selectedDate === date
-                                ? 'bg-blue-600 text-white'
-                                : 'text-slate-300 hover:bg-slate-700'
-                                }`}
-                            >
-                              <Calendar className="w-3.5 h-3.5" />
-                              <span className="flex-1 truncate">{formatDateForDisplay(date)}</span>
-                              <span className={`text-[10px] px-1.5 py-0.5 rounded ${selectedDate === date
-                                ? 'bg-blue-500'
-                                : 'bg-slate-600'
-                                }`}>
-                                {cardCount} cards
-                              </span>
-                            </button>
-                          );
-                        })
-                      ) : (
-                        <div className="px-4 py-2.5 text-xs text-slate-400 border-t border-slate-700/50">
-                          No dates found in orders
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+              <BatcherOrderDatePicker date={selectedDate} onChange={loadPaidOrders} loading={isLoadingPaidOrders} disabled={generating || isUpscaling || isLoadingProject} />
             </div>
           </div>
 
@@ -4066,6 +3882,11 @@ const CardBatcherPro = ({ showSidebar = true, onBackToDashboard, teamAccess = fa
               onMouseUp={handleMouseUp}
               onMouseLeave={handleMouseUp}
             >
+              {!isLoadingPaidOrders && (orderLoadError || frontImages.length === 0) && (
+                <div className="p-5 text-sm text-slate-300" role={orderLoadError ? 'alert' : 'status'}>
+                  {orderLoadError || (paidOrdersLoaded ? 'No printable paid orders found for this date.' : 'Choose an order date above to load cards, or upload your own images.')}
+                </div>
+              )}
               {isLoadingPaidOrders && (
                 <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
                   <div className="w-full max-w-md mx-4 bg-[var(--bg-card)] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.55)] border border-[var(--border-color)] px-6 py-5 flex items-center gap-4 ring-1 ring-white/10 bg-gradient-to-b from-white/5 to-transparent">

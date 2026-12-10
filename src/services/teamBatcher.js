@@ -1,17 +1,21 @@
 import { dashboardAccessRequest } from './dashboardAccess';
 import { isPartnerOrder } from './partnerArtwork.mjs';
+import { batcherOrderDateRange } from './batcherOrderDate.mjs';
 
 export const isTeamArtwork = value => typeof value === 'string' && value.startsWith('team-artwork:');
-export const teamBatcherOrder = async id => (await dashboardAccessRequest('/api/team-batcher?'+new URLSearchParams({order:id}))).order;
-export async function fetchTeamBatcherOrders() {
+export const teamBatcherOrder = async (id, { signal } = {}) => (await dashboardAccessRequest('/api/team-batcher?'+new URLSearchParams({order:id}), undefined, signal)).order;
+export async function fetchTeamBatcherOrders(date, { signal } = {}) {
+  if (!batcherOrderDateRange(date)) return [];
   const orders=[];
   let offset=0;
   do {
-    const page=await dashboardAccessRequest('/api/team-batcher?offset='+offset);
+    signal?.throwIfAborted();
+    const page=await dashboardAccessRequest('/api/team-batcher?'+new URLSearchParams({date,offset}), undefined, signal);
     for (let start=0;start<page.orders.length;start+=3) {
+      signal?.throwIfAborted();
       orders.push(...await Promise.all(page.orders.slice(start,start+3).map(async order=>{
         if (!isPartnerOrder(order)) return order;
-        try { return await teamBatcherOrder(order.id); }
+        try { return await teamBatcherOrder(order.id, { signal }); }
         catch (error) { if ([401,403].includes(error.status)) throw error; return {...order,partnerArtwork:{ready:false,error:error.message}}; }
       })));
     }
