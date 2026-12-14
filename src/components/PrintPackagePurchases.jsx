@@ -5,7 +5,7 @@ import './PrintPackagePurchases.css';
 const money = (amount, currency) => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount / 100);
 const PAGE_SIZE = 20;
 
-export default function PrintPackagePurchases({ data, loading, error }) {
+export default function PrintPackagePurchases({ data, loading, error, checkedAt, refreshing }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const rows = useMemo(() => {
@@ -16,8 +16,10 @@ export default function PrintPackagePurchases({ data, loading, error }) {
   const currentPage = Math.min(page, pages);
 
   return <section className="print-purchases" aria-label="PRINTS package purchases">
-    <div className="print-purchases-heading"><h2>PRINTS Package Purchases</h2><span>{data && !loading && !error ? `${data.count.toLocaleString()} paid purchases` : ''}</span></div>
-    {loading ? <p role="status">Loading package purchases...</p> : error ? <p role="alert" className="print-purchases-error">{error}</p> : !data ? <p role="alert">Package purchase data is unavailable. Update the Stripe analytics function and refresh.</p> : <>
+    <div className="print-purchases-heading"><h2>PRINTS Package Purchases</h2><span>{data ? `${data.count.toLocaleString()} paid purchases` : ''}</span></div>
+    {data && checkedAt && <p role="status">As of {new Date(checkedAt).toLocaleString()}{refreshing ? ' · Updating…' : ''}</p>}
+    {error && <p role="alert" className="print-purchases-error">{data ? 'Showing the last successful update. ' : ''}{error}</p>}
+    {loading ? <p role="status">Loading package purchases...</p> : !data ? (error ? null : <p role="alert">Package purchase data is unavailable.</p>) : <>
       <div className="print-purchases-totals">{data.currencies.map(summary => <div key={summary.currency}>
         <strong>{summary.currency}</strong>
         <span>Gross <b>{money(summary.gross_cents, summary.currency)}</b></span>

@@ -7,6 +7,9 @@ verify_jwt = false
 [functions.stripe-analytics]
 verify_jwt = false
 
+[functions.dashboard-stripe-sessions]
+verify_jwt = true
+
 [functions.award-cash-reward]
 verify_jwt = false
 

@@ -3,6 +3,7 @@ import { getAdminAuthHeaders, supabase } from '../services/supabaseClient';
 import { ORDER_REJECTION_TEMPLATES } from '../constants/rejectionTemplates';
 import PrintPackagePurchases from './PrintPackagePurchases';
 import FinancialSummary from './FinancialSummary';
+import { useStripeSessions } from '../services/useStripeSessions';
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 const fmt$ = (cents) => cents == null || !Number.isFinite(cents) ? 'Unavailable' :
@@ -161,11 +162,11 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
     const [errorSummary, setErrorSummary] = useState([]);
     const [recentEvents, setRecentEvents] = useState([]);
     const [deletedOrderStats, setDeletedOrderStats] = useState([]);
-    const [stripeAnalytics, setStripeAnalytics] = useState(null);
-    const [stripeError, setStripeError] = useState('');
     const [dataErrors, setDataErrors] = useState([]);
-    const [stripeLoading, setStripeLoading] = useState(true);
     const [refreshVersion, setRefreshVersion] = useState(0);
+    const { data: stripeAnalytics, error: stripeError, loading: stripeLoading, busy: stripeBusy } = useStripeSessions(rangeDays, refreshVersion);
+    const [cash, setCash] = useState(null);
+    const currentCash = cash?.range === rangeDays && cash?.version === refreshVersion ? cash : null;
     const [loading, setLoading] = useState(true);
     const [aiModel, setAiModel] = useState('claude');
     const [aiInsight, setAiInsight] = useState('');
@@ -179,13 +180,32 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
     });
     const [keyDraft, setKeyDraft] = useState('');
 
+    // Cash reconciliation, paid sessions and the funnel have independent loading states.
+    useEffect(() => {
+        if (!rangeDays) return;
+        const controller = new AbortController();
+        let cancelled = false;
+        const timer = setTimeout(() => controller.abort(), 45000);
+        async function loadCash() {
+            const headers = await getAdminAuthHeaders();
+            const response = await fetch(`/api/business-report?kind=range&view=financials&days=${rangeDays}`,
+                { headers, signal: controller.signal, cache: 'no-store' });
+            const result = await response.json().catch(() => null);
+            if (!response.ok || !result?.financials) throw new Error(result?.error || 'Cash reporting unavailable.');
+            if (!cancelled) setCash({ range: rangeDays, version: refreshVersion, financials: result.financials });
+        }
+        loadCash().catch(error => {
+            if (!cancelled) setCash({ range: rangeDays, version: refreshVersion,
+                error: controller.signal.aborted ? 'Cash reporting timed out. Please refresh.' : error.message });
+        }).finally(() => clearTimeout(timer));
+        return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
+    }, [rangeDays, refreshVersion]);
+
     // ── Fetch analytics tables ────────────────────────────────────────────────
     useEffect(() => {
         let cancelled = false;
         const fetchAll = async () => {
             setLoading(true);
-            setStripeError('');
-            setStripeLoading(true);
             const cutoff = rangeStart(rangeDays)?.toISOString() || null;
 
             const summaryPromise = (async () => {
@@ -197,19 +217,7 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
             })();
             const q = key => summaryPromise.then(result => result[key] || { error: 'Summary unavailable.' });
 
-            const stripePromise = (async () => {
-                const headers = await getAdminAuthHeaders();
-                const range = rangeDays || 'all';
-                const response = await fetch(
-                    `/api/business-report?kind=range&days=${range}`,
-                    { headers }
-                );
-                const result = await response.json();
-                if (!response.ok) throw new Error(result.error || 'Unable to load Stripe analytics.');
-                return { financials: result.financials, businessReport: result, summary: null, daily: [] };
-            })();
-
-            const [df, of, ft, np, er, ev, deleted, stripe] = await Promise.all([
+            const [df, of, ft, np, er, ev, deleted] = await Promise.all([
                 q('design'),
                 q('order'),
                 q('features'),
@@ -219,7 +227,6 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
                     ? supabase.from('analytics_events').select('*').gte('created_at', cutoff).order('created_at', { ascending: false }).limit(25)
                     : supabase.from('analytics_events').select('*').order('created_at', { ascending: false }).limit(25),
                 supabase.from('order_daily_stats').select('*').order('stat_date', { ascending: false }),
-                stripePromise.catch((error) => ({ error })),
             ].map(promise => Promise.resolve(promise).catch(error => ({ error }))));
 
             if (cancelled) return;
@@ -232,13 +239,6 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
             setErrorSummary(er.data || []);
             setRecentEvents(ev.data || []);
             setDeletedOrderStats(deleted.data || []);
-            if (stripe?.error) {
-                setStripeAnalytics(null);
-                setStripeError(stripe.error.message || 'Unable to load Stripe analytics.');
-            } else {
-                setStripeAnalytics(stripe);
-            }
-            setStripeLoading(false);
             setLoading(false);
         };
 
@@ -393,11 +393,11 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
 
         const analyticsData = {
             period: rangeDays ? `Last ${rangeDays} days` : 'All time',
-            financials: stripeAnalytics?.financials ? {
-                ...stripeAnalytics.financials,
-                reconciliation: { ...stripeAnalytics.financials.reconciliation, issues: undefined, exception_count: stripeAnalytics.financials.reconciliation.issues.length },
+            financials: currentCash?.financials ? {
+                ...currentCash.financials,
+                reconciliation: { ...currentCash.financials.reconciliation, issues: undefined, exception_count: currentCash.financials.reconciliation.issues.length },
             } : { status: 'unavailable', reconciliation: { status: 'unreconciled' } },
-            dataQuality: { errors: dataErrors, financialError: stripeError || null, conversion: 'unverified' },
+            dataQuality: { errors: dataErrors, financialError: currentCash?.error || stripeError || null, conversion: 'unverified' },
             orders: {
                 total: om.total,
                 completed: om.completed,
@@ -535,7 +535,8 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
                 </div>
             )}
 
-            <FinancialSummary financials={stripeAnalytics?.financials} loading={stripeLoading} error={stripeError} />
+            {rangeDays ? <FinancialSummary financials={currentCash?.financials} loading={!currentCash} error={currentCash?.error} />
+                : <p>Choose 7, 14 or 30 days for cash reconciliation. Stripe purchases below cover all time.</p>}
             {dataErrors.length > 0 && <div role="alert">{dataErrors.map(message => <p key={message}>{message}</p>)}</div>}
             <p role="status">Conversion unverified: legacy events are not deduplicated or reliably linked to confirmed orders. Counts below are diagnostic only.</p>
             {/* ── Order summary cards ── */}
@@ -554,7 +555,8 @@ const Analytics = ({ orders, onRefreshOrders, refreshingOrders = false }) => {
                 <StatCard label="Total Cards" value={fmtNum(om.totalCards)} sub="Order workflow" />
             </div>
 
-            <PrintPackagePurchases data={stripeAnalytics?.print_packages} loading={stripeLoading} error={stripeError} />
+            <PrintPackagePurchases data={stripeAnalytics?.print_packages} loading={stripeLoading} error={stripeError}
+                checkedAt={stripeAnalytics?.checked_at} refreshing={stripeBusy} />
 
             {/* ── Charts row ── */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem', marginBottom: '1.25rem' }}>

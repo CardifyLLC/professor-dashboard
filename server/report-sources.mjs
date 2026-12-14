@@ -15,11 +15,11 @@ async function jsonFetch(fetchImpl,url,init={}) {
   if(!response.ok)throw new Error(`Source HTTP ${response.status}`);
   return response.json();
 }
-export async function stripeMovements({env,start,end,fetchImpl=fetch}) {
+export async function stripeMovements({env,start,end,fetchImpl=fetch,sessionIndex}) {
   if(!env.STRIPE_SECRET_KEY)throw new Error('Stripe reporting key missing');
   const headers={Authorization:`Bearer ${env.STRIPE_SECRET_KEY}`};
   const get=(path,params=new URLSearchParams())=>jsonFetch(fetchImpl,`https://api.stripe.com/v1/${path}?${params}`,{headers});
-  let cursor=null;const rows=[],sessionCache=new Map(),chargeCache=new Map();
+  let cursor=null;const rows=[],sessionCache=new Map(sessionIndex),chargeCache=new Map();
   for(let page=0;page<500;page++){
     const params=new URLSearchParams({limit:'100','created[gte]':String(Date.parse(start)/1000),'created[lt]':String(Date.parse(end)/1000),'expand[]':'data.source'});
     if(cursor)params.set('starting_after',cursor);
@@ -83,25 +83,48 @@ export async function readAll(db,table,columns='*',configure=q=>q,key='id') {
   }
   throw new Error('Source exceeds extraction limit');
 }
-export async function collectBusinessReport({db,env,start,end,fetchImpl=fetch,now=new Date()}) {
+// Reuse the paid session index only for the interactive dashboard. Balance
+// movements, refunds and exceptions still come from the live provider report.
+export async function dashboardSessionIndex(db, env) {
+  const mode = /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY) ? 'live' : 'test';
+  const {data,error} = await db.from('dashboard_stripe_snapshot').select('payload').eq('id',mode).maybeSingle();
+  if(error || !Array.isArray(data?.payload?.sessions)) throw new Error('Stripe session index unavailable');
+  const byIntent = new Map();
+  for(const s of data.payload.sessions) {
+    if(!s.intent) continue;
+    const metadata = { order_id:s.order_id, orderId:s.orderId, tempOrderId:s.tempOrderId };
+    if(s.package) Object.assign(metadata,{productType:'print_package',immediatePrints:s.package.immediate_prints});
+    const matches = byIntent.get(s.intent) || [];
+    matches.push({id:s.id,amount_total:s.amount,currency:s.currency,metadata});
+    byIntent.set(s.intent,matches);
+  }
+  return byIntent;
+}
+
+export async function collectBusinessReport({db,env,start,end,fetchImpl=fetch,now=new Date(),financialsOnly=false}) {
   const coverage={},data={};
   const previousStart=new Date(Date.parse(start)-(Date.parse(end)-Date.parse(start))).toISOString();
   const load=async(key,fn)=>{try{data[key]=await fn();coverage[key]={status:'available',fetched_at:now.toISOString()};}catch(error){data[key]=[];coverage[key]={status:'unavailable',reason:error.message,fetched_at:now.toISOString()};}};
+  const providerStart = financialsOnly ? start : previousStart;
   await Promise.all([
-    load('stripe',()=>stripeMovements({env,start:previousStart,end,fetchImpl})),load('paypal',()=>paypalMovements({env,start:previousStart,end,fetchImpl})),
+    load('stripe',async()=>stripeMovements({env,start:providerStart,end,fetchImpl,sessionIndex:financialsOnly?await dashboardSessionIndex(db,env):undefined})),
+    load('paypal',()=>paypalMovements({env,start:providerStart,end,fetchImpl})),
     load('storefront',()=>readAll(db,'reporting_order_facts','id,user_id,status,payment_status,total_amount_cents,currency,stripe_session_id,paypal_order_id,paypal_capture_id,wallet_prints_spent,required_prints,refunded_at,created_at,metadata,archived_at')),
     load('prints_ledger',()=>readAll(db,'reporting_ledger_facts','id,entry_type,prints_delta,related_order_id,external_reference,created_at,metadata')),
     load('reconciliation_evidence',()=>readAll(db,'reporting_reconciliation_evidence')),
+    ...(financialsOnly ? [] : [
     ...[['exceptions','operation_exceptions'],['ideas','growth_ideas'],['journey','journey_events'],['attempts','checkout_attempts'],['health','operation_health'],['campaigns','feedback_campaigns'],['invitations','feedback_invitations']].map(([key,table])=>load(key,()=>readAll(db,table))),
     load('pdf_jobs',()=>readAll(db,'order_pdf_generations','order_id,status',q=>q,'order_id')),
     load('shipping',()=>readAll(db,'shipment_tracking_notifications','id,order_id,status,created_at')),
     load('delivery',()=>readAll(db,'report_deliveries','id,status,created_at')),
+    ]),
     load('claims',async()=>{const result=await db.from('feedback_claims').select('invitation_id,user_id,ledger_id,created_at').limit(10001);if(result.error||result.data.length>10000)throw new Error('Claims source unavailable or too large');return result.data;}),
   ]);
   data.storefront=applyReconciliationEvidence(data.storefront,data.reconciliation_evidence);
   // Provider reporting is delayed: an incomplete freshness horizon must never appear reconciled.
   if(coverage.paypal.status==='available'&&Date.parse(end)>now.getTime()-3*3600000)coverage.paypal={...coverage.paypal,status:'provisional',reason:'PayPal reporting can lag; re-run at least three hours after period end'};
   const report=buildBusinessReport({start,end,fetchedAt:now.toISOString(),movements:[...data.stripe,...data.paypal],orders:data.storefront,ledger:data.prints_ledger,coverage,exceptions:data.exceptions,ideas:data.ideas,events:data.journey,attempts:data.attempts,health:data.health,campaigns:data.campaigns,invitations:data.invitations,claims:data.claims,agedHours:Number(env.REPORT_AGED_ORDER_HOURS)||72,conversionValidated:env.CONVERSION_VALIDATED==='true'});
+  if(financialsOnly) return {financials:report.financials};
   report.operations.pdf_failures=coverage.pdf_jobs.status==='available'?data.pdf_jobs.filter(j=>j.status==='failed').map(j=>({order_id:j.order_id,issue:'pdf_failed',owner:env.OPERATIONS_OWNER||'Operations',next_action:'Inspect the PDF worker job; retry after correcting the source'})):null;
   report.operations.shipping_exceptions=coverage.shipping.status==='available'?data.shipping.filter(s=>['failed','unknown','sending'].includes(s.status)).map(s=>({id:s.id,order_id:s.order_id,issue:'Shipping notification '+s.status,created_at:s.created_at})):null;
   report.operations.delivery_exceptions=coverage.delivery.status==='available'?data.delivery.filter(d=>['failed','uncertain','sending'].includes(d.status)):null;

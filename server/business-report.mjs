@@ -37,7 +37,8 @@ export function createBusinessReportHandler({createClient,env=process.env,collec
     }
     const params=new URL(req.url,'https://internal.invalid').searchParams;
     let window;try{window=reportWindow(params);}catch(error){return send(400,{error:error.message});}
-    const report=await collect({db,env,...window});
+    const financialsOnly=window.kind==='range' && params.get('view')==='financials';
+    const report=await collect({db,env,...window,financialsOnly});
     return send(200,params.get('view')==='ai'?aiReportInput(report):{...report,kind:window.kind});
   }catch{return send(503,{error:'Report unavailable; inspect source configuration and job logs'});}
 };}
