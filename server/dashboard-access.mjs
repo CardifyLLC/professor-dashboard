@@ -1,6 +1,7 @@
 import { readSection, SectionReadError } from './section-reader.mjs';
 import { randomUUID } from 'node:crypto';
 import { TEAM_PERMISSION_IDS, TEAM_MEMBER_PERMISSION_IDS } from '../shared/team-permissions.mjs';
+import { OrderContactError, orderContactColumns, orderContactFields, saveOrderContact } from '../src/services/orderContact.mjs';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MEMBER_FIELDS = 'id,email,user_id,permissions,created_at,updated_at,revoked_at,version';
@@ -85,6 +86,40 @@ function createAccess({ createClient, env, fetchImpl }) {
     }
   }
   return { db, authenticate, permissions, recheck };
+}
+
+export function createOrderContactHandler({ createClient, env = process.env, fetchImpl = fetch }) {
+  return async (request, response) => {
+    const send = reply(response);
+    if (request.method !== 'POST') {
+      response.setHeader('Allow', 'POST');
+      return send(405, { error: 'Method not allowed.' });
+    }
+    try {
+      const { admin, client } = await createAccess({ createClient, env, fetchImpl }).authenticate(request);
+      if (!admin) throw new HttpError(403, 'Administrator access required.');
+      const { id, updated_at, changes } = await bodyFor(request);
+      if (typeof id !== 'string' || !UUID.test(id) || (updated_at !== null && typeof updated_at !== 'string')
+          || !changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) {
+        throw new HttpError(400, 'Invalid order edit.');
+      }
+      // Read and write under the same admin session. Never accept a replacement JSON address or metadata.
+      const { data: order, error } = await client.from('orders').select(orderContactColumns).eq('id', id).maybeSingle();
+      if (error) throw new HttpError(503, 'Unable to check this order. No changes were submitted.');
+      if (!order || order.updated_at !== updated_at) {
+        throw new HttpError(409, 'The order changed or is no longer accessible. Reopen the order before editing again.');
+      }
+      const allowed = orderContactFields(order);
+      if (Object.entries(changes).some(([key, value]) => !Object.hasOwn(allowed, key) || typeof value !== 'string')) {
+        throw new HttpError(400, 'Only customer name, email and address fields can be edited.');
+      }
+      const saved = await saveOrderContact(client, order, changes);
+      return send(200, { order: saved || order });
+    } catch (error) {
+      if (error instanceof OrderContactError) return send(error.status, { error: error.message });
+      return report(send, error);
+    }
+  };
 }
 
 export function createDashboardAccessHandler({ createClient, env = process.env, fetchImpl = fetch }) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Pencil, X } from 'lucide-react';
-import { supabase } from '../services/supabaseClient';
-import { orderContactFields, saveOrderContact } from '../services/orderContact.mjs';
+import { getAdminAuthHeaders } from '../services/supabaseClient';
+import { orderContactFields, requestOrderContactSave } from '../services/orderContact.mjs';
 
 function ContactDialog({ original, onDismiss, onSaved }) {
     const dialog = useRef(null);
@@ -24,7 +24,7 @@ function ContactDialog({ original, onDismiss, onSaved }) {
         setError('');
         let updated;
         try {
-            updated = await saveOrderContact(supabase, original, draft);
+            updated = await requestOrderContactSave(original, draft, getAdminAuthHeaders);
         } catch (err) {
             setError(err.message);
             return;

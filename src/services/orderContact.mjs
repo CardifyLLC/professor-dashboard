@@ -1,5 +1,14 @@
 const addressKeys = ['line1', 'line2', 'city', 'state', 'postal_code', 'country'];
-const columns = 'id,customer_name,customer_email,shipping_address,shipping_country,updated_at';
+export const orderContactColumns = 'id,customer_name,customer_email,shipping_address,shipping_country,updated_at';
+const unconfirmed = 'Could not confirm the save. Reopen the order to check its details before retrying.';
+const conflict = 'The order changed or is no longer accessible. Reopen the order before editing again.';
+
+export class OrderContactError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
 
 function readAddress(value) {
     if (value == null || value === '') return {};
@@ -71,9 +80,42 @@ export function orderContactPatch(order, draft) {
     return patch;
 }
 
-export async function saveOrderContact(client, order, draft) {
+// Use a same-origin POST. Direct browser PATCH requests to Supabase can stop at preflight.
+export async function requestOrderContactSave(order, draft, getHeaders, fetchImpl = fetch) {
     if (!order.id || order.updated_at === undefined) throw new Error('Reopen this order to load the latest details.');
     const patch = orderContactPatch(order, draft);
+    if (!Object.keys(patch).length) return null;
+    const changes = {};
+    for (const [key, value] of Object.entries(orderContactFields(order))) {
+        if (Object.hasOwn(draft, key) && draft[key] !== value) changes[key] = draft[key];
+    }
+    const headers = await getHeaders();
+    let response, result;
+    try {
+        response = await fetchImpl('/api/order-contact', {
+            method: 'POST',
+            headers: { Authorization: headers.Authorization, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: order.id, updated_at: order.updated_at, changes }),
+            cache: 'no-store',
+            redirect: 'error',
+        });
+        result = await response.json();
+    } catch {
+        throw new Error(unconfirmed);
+    }
+    if (!response.ok) throw new Error(result?.error || unconfirmed);
+    if (result?.order?.id !== order.id || result.order.updated_at === undefined) throw new Error(unconfirmed);
+    return result.order;
+}
+
+export async function saveOrderContact(client, order, draft) {
+    if (!order.id || order.updated_at === undefined) throw new OrderContactError(409, conflict);
+    let patch;
+    try {
+        patch = orderContactPatch(order, draft);
+    } catch (error) {
+        throw new OrderContactError(400, error.message);
+    }
     if (!Object.keys(patch).length) return null;
 
     // Use the signed-in admin's session and the existing orders RLS policy.
@@ -84,14 +126,18 @@ export async function saveOrderContact(client, order, draft) {
         const guarded = order.updated_at === null
             ? query.is('updated_at', null)
             : query.eq('updated_at', order.updated_at);
-        const { data, error } = await guarded.select(columns).maybeSingle();
+        const { data, error } = await guarded.select(orderContactColumns).maybeSingle();
         if (error) throw error;
         saved = data;
-    } catch {
-        throw new Error('Could not confirm the save. Reopen the order to check its details before retrying.');
+    } catch (error) {
+        if (error?.code === '42501') throw new OrderContactError(403, 'Access denied. Reopen the dashboard with an enabled administrator account.');
+        if (['23514', '23502', '22001'].includes(error?.code)) {
+            throw new OrderContactError(400, 'The database rejected these details. Check the contact and shipping fields.');
+        }
+        throw new OrderContactError(502, unconfirmed);
     }
     if (!saved || saved.id !== order.id) {
-        throw new Error('The order changed or is no longer accessible. Reopen the order before editing again.');
+        throw new OrderContactError(409, conflict);
     }
     return saved;
 }
