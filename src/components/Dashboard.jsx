@@ -153,7 +153,7 @@ const Dashboard = () => {
     };
 
     const handleOrderUpdated = async (updatedOrder) => {
-        setSelectedOrder(updatedOrder);
+        setSelectedOrder(current => current?.id === updatedOrder.id ? { ...current, ...updatedOrder } : current);
 
         setOrders((currentOrders) =>
             currentOrders.map((currentOrder) =>

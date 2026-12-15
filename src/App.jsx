@@ -4,6 +4,7 @@ import ReadOnlyDashboard from './components/ReadOnlyDashboard'
 import { dashboardAccessRequest } from './services/dashboardAccess'
 import { supabase } from './services/supabaseClient'
 import './style.css'
+import './components/OrderContactEditor.css'
 import { rememberOrderForSignIn } from './services/orderLinks.mjs'
 
 function Login() {
@@ -107,4 +108,3 @@ function App() {
 }
 
 export default App
-

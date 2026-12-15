@@ -1,4 +1,5 @@
 import OrderImage from './OrderImage';
+import OrderContactEditor from './OrderContactEditor';
 import ApiPrintCredits from './ApiPrintCredits';
 import EnvelopeShipmentButton from './EnvelopeShipmentButton';
 import OrderLink from './OrderLink';
@@ -60,7 +61,9 @@ const OrderDetail = ({ order, onClose, onOrderUpdated }) => {
         };
     }, [order.id, order.status]);
 
-    const shippingAddress = parseAddress(order.shipping_address);
+    const shippingAddress = parseAddress(order.shipping_address) || {};
+    const locality = [shippingAddress.city, [shippingAddress.state, shippingAddress.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const country = shippingAddress.country || order.shipping_country;
     // Parse card_images if it's a string, otherwise use as is
     const cardImages = typeof order.card_images === 'string'
         ? JSON.parse(order.card_images)
@@ -243,8 +246,8 @@ const OrderDetail = ({ order, onClose, onOrderUpdated }) => {
                 order.customer_email,
                 shippingAddress.line1,
                 shippingAddress.line2,
-                `${shippingAddress.city}, ${shippingAddress.state} ${shippingAddress.postal_code}`,
-                shippingAddress.country
+                locality,
+                country
             ].filter(Boolean).join('\n');
 
             await navigator.clipboard.writeText(addressText);
@@ -462,7 +465,7 @@ const OrderDetail = ({ order, onClose, onOrderUpdated }) => {
     return (
         <div>
             <div className="modal-overlay" onClick={onClose}>
-                <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: showImagesOnly ? '90vw' : '800px' }}>
+                <div className="modal-content order-detail-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: showImagesOnly ? '90vw' : '800px' }}>
                 <div className="modal-header">
                     <div>
                         <h2>Order #{orderId}</h2>
@@ -558,7 +561,7 @@ const OrderDetail = ({ order, onClose, onOrderUpdated }) => {
                     {!showImagesOnly && (
                         <div className="detail-grid">
                             <div className="detail-section">
-                                <h3>Customer Information</h3>
+                                <OrderContactEditor order={order} onOrderUpdated={onOrderUpdated} />
                                 <div className="info-row">
                                     <span className="info-label">Decks Ordered</span>
                                     <span style={{ fontWeight: 700 }}>{order.deck_quantity || order.metadata?.deckQuantity || 1}</span>
@@ -627,11 +630,11 @@ const OrderDetail = ({ order, onClose, onOrderUpdated }) => {
                                 )}
                                 <div className="info-row">
                                     <span className="info-label">City/State</span>
-                                    <span>{shippingAddress.city}, {shippingAddress.state} {shippingAddress.postal_code}</span>
+                                    <span>{locality}</span>
                                 </div>
                                 <div className="info-row">
                                     <span className="info-label">Country</span>
-                                    <span>{shippingAddress.country}</span>
+                                    <span>{country}</span>
                                 </div>
                             </div>
 
